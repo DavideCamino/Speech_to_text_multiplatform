@@ -20,7 +20,7 @@ pub(super) fn recognition_apply_closes_and_saves() {
     let app = test_app();
     app.connect();
     app.refresh();
-    assert_eq!(app.preferences.window.default_height(), 900);
+    assert_eq!(app.preferences.window.default_height(), 650);
     for button in [&app.preferences.stt_apply, &app.preferences.llm_apply] {
         assert_eq!(button.halign(), gtk::Align::End);
         assert_eq!(button.valign(), gtk::Align::End);
