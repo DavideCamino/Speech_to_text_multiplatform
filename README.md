@@ -28,7 +28,7 @@ Open **⋮ → Settings → Speech to Text → Local Whisper model**. Choose **D
 
 Choose the spoken language, **Auto**, or **Custom…** for another supported Whisper language code. Enable hardware acceleration if your build and GPU support it, or disable it for CPU inference. **Automatic** uses Whisper's default GPU selection. Click **Apply** to save your recognition settings and close Settings.
 
-![Placeholder for model and recognition settings](Screenshots/placeholder.png)
+![Screenshot for model and recognition settings](Screenshots/whisper_settings.png)
 
 ### 2. Transcribe a file or microphone
 
@@ -46,7 +46,7 @@ Grey text is provisional and may change. **Stop** ends microphone capture and fi
 
 When a transcript already exists, choose **Replace** to start over or **Append** to preserve it and add the new recognition.
 
-![Placeholder for the transcription view](Screenshots/placeholder.png)
+![Screenshot for the transcription view](Screenshots/show.png)
 
 ### 3. Edit and export
 
@@ -58,7 +58,7 @@ Export anything you want to keep permanently. When closing with unexported, non-
 
 If autosaving fails, the app stays open and offers retry or closing without saving. If the final preferences save fails, you can retry, return to the editor, or exit without updating preferences. Exiting this way keeps any recovery snapshot already saved. On startup, unreadable recovery files are moved into a unique `recovery-unreadable-*` backup folder in the app's data directory, and the app shows the backup path. If it cannot move the file, a new autosave will not overwrite it. This is explicit save-on-close recovery, **not periodic autosaving or crash recovery**. Ctrl + mouse wheel changes text size without changing exported content; zoom lasts for the current session.
 
-![Placeholder for transcript editing and export](Screenshots/placeholder.png)
+![Screenshot for transcript editing and export](Screenshots/saving.png)
 
 ### 4. Rewrite with an LLM (optional)
 
@@ -81,7 +81,7 @@ Reasoning choices are **Server default**, **Off**, **Low**, **Medium**, and **Hi
 
 Enter a hostname, not a full URL. HTTPS requires a server or reverse proxy with a trusted certificate.
 
-![Placeholder for LLM settings](Screenshots/placeholder.png)
+![Placeholder for LLM settings](Screenshots/llm_settings.png)
 
 Open **Rewrite**, expand **System Prompt (required)**, enter your instructions, and start generation. The current transcript is sent as the original text. **Stop Generation** keeps partial output. **Copy Markdown** and Markdown export preserve the raw response; TXT export removes Markdown formatting.
 
