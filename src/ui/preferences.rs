@@ -358,7 +358,7 @@ impl Preferences {
             .hide_on_close(true)
             .destroy_with_parent(true)
             .default_width(760)
-            .default_height(900)
+            .default_height(650)
             .search_enabled(false)
             .build();
         let stt = adw::PreferencesPage::builder()
