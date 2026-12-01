@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 2.0.0 — 2026-12-01
+
 ### Added
 
 - **Batch audio transcription:** select multiple files, expand the queue, reorder with drag-and-drop or up/down buttons, and remove entries before Start. Files run sequentially with one Replace/Append confirmation for the whole batch.
@@ -32,7 +34,7 @@
 - Model loading waits for readiness and handles a model already being loaded, avoiding duplicate loading requests.
 - Both settings pages now have standalone, bottom-right-aligned Apply buttons.
 - The LLM model-selection row explains the Apply/loading workflow.
-- Settings window default height increased from 580 to 900 pixels, reducing scrolling on larger screens while retaining scrolling on smaller displays.
+- Settings now opens at a default height of 650 pixels and remains scrollable on smaller displays.
 - Removed the unused `reqwest` `stream` feature. LLM responses and model downloads are still read incrementally.
 
 ### Fixed

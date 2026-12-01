@@ -28,6 +28,17 @@
   <url type="vcs-browser">https://github.com/DavideCamino/Speech_to_text_multiplatform</url>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="2.0.0" date="2026-12-01">
+      <description>
+        <p>Batch transcription, save-on-close recovery, and explicit LLM model selection.</p>
+        <ul>
+          <li>Queue and reorder audio files, transcribe them in sequence, and see an estimated time remaining for the batch.</li>
+          <li>Keep finalized text when individual files fail or end early, with a summary at the end of the batch.</li>
+          <li>See when text is unexported and choose Autosave &amp; Close to restore it on the next launch.</li>
+          <li>Discover server models, select a reasoning level, and load the selected model before starting a rewrite.</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.0.0" date="2026-11-07">
       <description>
         <p>First stable release of Speech2Text.</p>

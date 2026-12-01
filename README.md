@@ -8,7 +8,7 @@ The interface is built with GTK 4 and libadwaita. Linux and Windows packages sup
 
 Developed by **Davide Camino**.
 
-This README describes the current development branch. The latest published release, [`v1.0.0`](https://github.com/DavideCamino/Speech_to_text_multiplatform/releases/tag/v1.0.0), predates features described here, including the batch queue, save-on-close recovery, and the current LLM model-selection workflow. See the [changelog](Changelog.md#unreleased) for unreleased changes.
+This guide describes Speech2Text **2.0**. See the [changelog](Changelog.md#200--2026-12-01) for release notes and [GitHub Releases](https://github.com/DavideCamino/Speech_to_text_multiplatform/releases) for available packages.
 ## Features
 
 - **Audio files:** queue one or more WAV, MP3, FLAC, OGG/Vorbis, or M4A (AAC/ALAC) files, reorder them with drag-and-drop or buttons, and transcribe sequentially with current-file progress and total time remaining.
@@ -81,13 +81,13 @@ Reasoning choices are **Server default**, **Off**, **Low**, **Medium**, and **Hi
 
 Enter a hostname, not a full URL. HTTPS requires a server or reverse proxy with a trusted certificate.
 
-![Placeholder for LLM settings](Screenshots/llm_settings.png)
+![LLM settings](Screenshots/llm_settings.png)
 
 Open **Rewrite**, expand **System Prompt (required)**, enter your instructions, and start generation. The current transcript is sent as the original text. **Stop Generation** keeps partial output. **Copy Markdown** and Markdown export preserve the raw response; TXT export removes Markdown formatting.
 
 The renderer supports headings, emphasis, lists, quotations, and code. Links are inert; images show alt text. No generated content automatically opens files or fetches images.
 
-![Placeholder for the LLM rewrite view](Screenshots/placeholder.png)
+![LLM rewrite view](Screenshots/rewrite.png)
 
 ### Privacy and saved data
 
