@@ -18,6 +18,7 @@ use std::{
 
 pub(super) struct App {
     pub(super) window: adw::ApplicationWindow,
+    pub(super) unsaved_indicator: gtk::Label,
     pub(super) stack: gtk::Stack,
     pub(super) main: MainView,
     pub(super) preferences: preferences::Preferences,
@@ -25,11 +26,16 @@ pub(super) struct App {
     pub(super) model_state: RefCell<ModelState>,
     pub(super) settings_writer: RefCell<settings::SaveWorker>,
     pub(super) lifecycle: Cell<WindowLifecycle>,
+    pub(super) close_confirmation: Cell<bool>,
+    pub(super) recovery_path: Option<std::path::PathBuf>,
+    pub(super) recovery_owned: Cell<bool>,
+    pub(super) recovery_task: RefCell<Option<super::recovery_controller::RecoveryTask>>,
     pub(super) rewrite: RewriteView,
     pub(super) rewrite_state: RefCell<rewrite::State>,
     pub(super) settings: RefCell<Settings>,
     pub(super) document: TranscriptState,
     pub(super) session: RefCell<TranscriptionSession>,
+    pub(super) audio_queue: RefCell<super::audio_queue::AudioQueue>,
     pub(super) device_discovery: RefCell<Option<DeviceDiscovery>>,
 }
 
@@ -51,10 +57,26 @@ impl App {
         stack.add_named(&rewrite.root, Some("rewrite"));
         let toolbar = adw::ToolbarView::new();
         let header = adw::HeaderBar::new();
-        header.set_title_widget(Some(&adw::WindowTitle::new(
-            "Speech2Text",
-            "Private, on-device transcription",
-        )));
+        let title = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        let title_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        title_row.set_halign(gtk::Align::Center);
+        let name = gtk::Label::new(Some("Speech2Text"));
+        name.add_css_class("title");
+        let unsaved_indicator = gtk::Label::builder()
+            .label("<span size=\"5000\">●</span>")
+            .use_markup(true)
+            .visible(false)
+            .tooltip_text("Unsaved changes")
+            .accessible_role(gtk::AccessibleRole::Img)
+            .build();
+        unsaved_indicator.update_property(&[gtk::accessible::Property::Label("Unsaved changes")]);
+        title_row.append(&name);
+        title_row.append(&unsaved_indicator);
+        title.append(&title_row);
+        let subtitle = gtk::Label::new(Some("Private, on-device transcription"));
+        subtitle.add_css_class("subtitle");
+        title.append(&subtitle);
+        header.set_title_widget(Some(&title));
         header.pack_end(&menu::button());
         toolbar.add_top_bar(&header);
         toolbar.set_content(Some(&stack));
@@ -78,6 +100,7 @@ impl App {
         let document = TranscriptState::new(main.transcript.buffer());
         Rc::new(Self {
             window,
+            unsaved_indicator,
             stack,
             main,
             preferences,
@@ -85,11 +108,18 @@ impl App {
             model_state: RefCell::default(),
             settings_writer: RefCell::new(settings_writer),
             lifecycle: Cell::default(),
+            close_confirmation: Cell::new(false),
+            recovery_path: settings::data_dir()
+                .ok()
+                .map(|directory| directory.join(crate::recovery::FILE_NAME)),
+            recovery_task: RefCell::default(),
+            recovery_owned: Cell::new(false),
             rewrite,
             rewrite_state: RefCell::default(),
             settings: RefCell::new(settings),
             document,
             session: RefCell::default(),
+            audio_queue: RefCell::default(),
             device_discovery: RefCell::default(),
         })
     }
@@ -111,9 +141,11 @@ impl App {
             || self.model_state.borrow().operation.is_busy()
             || self.session.borrow().is_running()
             || self.rewrite_state.borrow().operation.is_generating()
+            || self.rewrite_state.borrow().operation.is_loading()
     }
 
     pub(super) fn poll(self: &Rc<Self>) {
+        self.poll_recovery();
         self.poll_preferences_save();
         if self.lifecycle.get() == WindowLifecycle::ReadyToClose {
             return;
@@ -123,11 +155,25 @@ impl App {
         self.poll_rewrite();
         self.poll_devices();
         self.poll_model_scan();
+        self.audio_queue.borrow_mut().poll_metadata();
         self.poll_transcription();
+        // Render one ETA from the latest metadata and all file events processed this tick.
+        self.refresh_file_progress();
         self.poll_model_download();
     }
 
+    /// Empty edits are still tracked internally, but need neither export nor recovery.
+    pub(super) fn has_unsaved_content(&self) -> bool {
+        self.document.has_unsaved_text() || self.rewrite_state.borrow().has_unsaved_text()
+    }
+
+    pub(super) fn refresh_unsaved_indicator(&self) {
+        self.unsaved_indicator
+            .set_visible(self.has_unsaved_content());
+    }
+
     pub(super) fn refresh(&self) {
+        self.refresh_unsaved_indicator();
         self.window
             .set_sensitive(self.lifecycle.get() == WindowLifecycle::Open);
         self.refresh_transcript_editability();

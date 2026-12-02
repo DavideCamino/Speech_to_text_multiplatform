@@ -2,7 +2,7 @@
 use super::support::test_app;
 use crate::{
     settings::Settings,
-    transcription::{Event, Job},
+    transcription::{Completion, Event, Job},
     ui::{
         preferences,
         transcription_controller::{SessionSource, TranscriptionSession},
@@ -15,6 +15,60 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
     mpsc,
 };
+
+pub(super) fn recognition_apply_closes_and_saves() {
+    let app = test_app();
+    app.connect();
+    app.refresh();
+    assert_eq!(app.preferences.window.default_height(), 650);
+    for button in [&app.preferences.stt_apply, &app.preferences.llm_apply] {
+        assert_eq!(button.halign(), gtk::Align::End);
+        assert_eq!(button.valign(), gtk::Align::End);
+    }
+    assert!(
+        app.preferences
+            .llm_model
+            .subtitle()
+            .unwrap()
+            .contains("loads your selection")
+    );
+    assert!(app.preferences.stt_apply.is_sensitive());
+    app.preferences.language.dropdown.set_selected(1);
+    app.preferences.window.set_visible(true);
+    let before_apply = app.settings_writer.borrow().submitted_count();
+    app.preferences.stt_apply.emit_clicked();
+    assert!(!app.preferences.window.is_visible());
+    assert_eq!(
+        app.settings_writer.borrow().submitted_count(),
+        before_apply + 1
+    );
+    assert_eq!(app.settings.borrow().language.as_deref(), Some("it"));
+
+    app.preferences.window.set_visible(true);
+    app.preferences.language.dropdown.set_selected(0); // English
+    let before_close = app.settings_writer.borrow().submitted_count();
+    app.preferences.window.close();
+    assert!(!app.preferences.window.is_visible());
+    assert_eq!(
+        app.settings_writer.borrow().submitted_count(),
+        before_close + 1
+    );
+    assert_eq!(app.settings.borrow().language.as_deref(), Some("en"));
+
+    let (_tx, events) = mpsc::sync_channel(1);
+    app.preferences
+        .llm_model_selection
+        .set_model(Some(&gtk::StringList::new(&["chosen"])));
+    app.preferences.llm_model_selection.set_selected(0);
+    app.preferences.window.set_visible(true);
+    app.apply_llm_with(|_, _, _| crate::llm::Job {
+        events,
+        cancel: Arc::new(AtomicBool::new(false)),
+    });
+    assert!(!app.preferences.stt_apply.is_sensitive());
+    app.discard_active_work();
+    app.window.destroy();
+}
 
 pub(super) fn language_selection(parent: &adw::ApplicationWindow) {
     fn popup() -> (adw::MessageDialog, gtk::Entry) {
@@ -247,7 +301,7 @@ pub(super) fn recognition_context_controls() {
         !app.main.context.is_editable(),
         "shutdown must finish before editing resumes"
     );
-    tx.send(Event::Finished(Ok(()))).unwrap();
+    tx.send(Event::Finished(Ok(Completion::Complete))).unwrap();
     app.poll();
     assert!(app.main.context.is_editable());
     assert!(app.main.context.is_cursor_visible());

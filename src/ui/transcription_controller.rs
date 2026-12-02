@@ -1,8 +1,13 @@
 //! Transcription controls, session lifecycle, and batched transcript updates.
-use super::{app::App, dialogs, lifecycle::WindowLifecycle, views::buffer_text};
-use crate::transcription::{self, Event, Job, Source};
+use super::{
+    app::App, audio_queue::Batch, dialogs, lifecycle::WindowLifecycle, views::buffer_text,
+};
+use crate::transcription::{self, Completion, Event, Job, Source};
 use adw::prelude::*;
 use std::{cell::RefCell, rc::Rc, sync::atomic::Ordering};
+
+// Leave time for GTK input, metadata, and other workers even if the sender refills the channel.
+pub(super) const TRANSCRIPTION_EVENTS_PER_POLL: usize = 64;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum SessionSource {
@@ -82,6 +87,35 @@ impl TranscriptionSession {
 }
 
 impl App {
+    #[cfg(test)]
+    pub(super) fn queue_audio(self: &Rc<Self>, path: std::path::PathBuf) {
+        self.queue_audios(vec![path]);
+    }
+
+    pub(super) fn queue_audios(self: &Rc<Self>, paths: Vec<std::path::PathBuf>) {
+        // File chooser callbacks can arrive after another operation has started.
+        if self.busy() || paths.is_empty() {
+            return;
+        }
+        self.audio_queue.borrow_mut().replace(paths);
+        self.rebuild_audio_queue();
+        self.main.status.set_text(
+            "Audio selected. Reorder files if needed, then click Start. Cancel returns to recording.",
+        );
+        self.refresh();
+    }
+
+    pub(super) fn start_selected_source(self: &Rc<Self>) {
+        let source = self
+            .audio_queue
+            .borrow()
+            .selected()
+            .cloned()
+            .map(Source::File)
+            .unwrap_or(Source::Microphone);
+        self.request_start(source);
+    }
+
     pub(super) fn request_stop(&self) {
         if !self.session.borrow().request_stop() {
             return;
@@ -94,8 +128,22 @@ impl App {
 
     pub(super) fn request_cancel(&self) {
         let transcribing = self.session.borrow().request_cancel();
+        let cleared_audio = !self.audio_queue.borrow().files.is_empty();
+        // Keep offsets and boundaries until the terminal event, so any final
+        // cues already queued by the worker can still be applied correctly.
+        if !transcribing || self.audio_queue.borrow().batch.is_none() {
+            self.clear_audio_queue();
+        } else {
+            self.hide_file_progress();
+        }
         let downloading = self.model_state.borrow().operation.request_cancel();
         if !transcribing && !downloading {
+            if cleared_audio {
+                self.main
+                    .status
+                    .set_text("Audio selection cleared. Ready to record.");
+                self.refresh();
+            }
             return;
         }
         self.main.status.set_text(if downloading {
@@ -116,7 +164,7 @@ impl App {
     }
 
     pub(super) fn has_transcript(&self) -> bool {
-        self.document.has_segments() || !buffer_text(&self.main.transcript).is_empty()
+        self.document.has_segments() || self.main.transcript.buffer().char_count() != 0
     }
 
     pub(super) fn request_start(self: &Rc<Self>, source: Source) {
@@ -139,6 +187,7 @@ impl App {
             return;
         }
         let weak = Rc::downgrade(self);
+        let selection = self.audio_queue.borrow().revision;
         // Dialog responses may occur only once, but use a cell to move Source from an Fn callback.
         let source = RefCell::new(Some(source));
         dialogs::confirm(
@@ -150,6 +199,9 @@ impl App {
                 if (response == "replace" || response == "append")
                     && let (Some(app), Some(source)) = (weak.upgrade(), source.borrow_mut().take())
                 {
+                    if app.audio_queue.borrow().revision != selection {
+                        return;
+                    }
                     app.start(source, response == "append");
                 }
             },
@@ -172,18 +224,36 @@ impl App {
         self.document.clear_provisional();
         self.render_transcript();
         let offset = self.document.end_ms();
-        let kind = match &source {
-            Source::File(_) => SessionSource::File,
-            Source::Microphone => SessionSource::Microphone,
+        let settings = self.settings.borrow().clone();
+        let context = self.recognition_context();
+        let (kind, job) = match source {
+            Source::File(path) => {
+                let paths = {
+                    let mut queue = self.audio_queue.borrow_mut();
+                    if queue.selected() != Some(&path) {
+                        queue.replace(vec![path]);
+                    }
+                    queue.begin(offset);
+                    queue.files.iter().map(|file| file.path.clone()).collect()
+                };
+                (
+                    SessionSource::File,
+                    transcription::start_files(paths, settings, context),
+                )
+            }
+            Source::Microphone => {
+                self.clear_audio_queue();
+                (
+                    SessionSource::Microphone,
+                    transcription::start(Source::Microphone, settings, offset, context),
+                )
+            }
         };
         self.main.progress.set_fraction(0.0);
-        let job = transcription::start(
-            source,
-            self.settings.borrow().clone(),
-            offset,
-            self.recognition_context(),
-        );
         *self.session.borrow_mut() = TranscriptionSession::Running { source: kind, job };
+        if kind == SessionSource::File {
+            self.refresh_file_progress();
+        }
         self.refresh();
     }
 
@@ -192,7 +262,12 @@ impl App {
             .session
             .borrow()
             .job()
-            .map(|job| job.events.try_iter().collect())
+            .map(|job| {
+                job.events
+                    .try_iter()
+                    .take(TRANSCRIPTION_EVENTS_PER_POLL)
+                    .collect()
+            })
             .unwrap_or_default();
         let mut transcript_changed = false;
         for event in events {
@@ -202,8 +277,24 @@ impl App {
                         self.main.status.set_text(&text);
                     }
                 }
-                Event::Progress(fraction) => self.main.progress.set_fraction(fraction),
-                Event::Final(segments) => {
+                Event::Progress(fraction) => {
+                    let fraction = if fraction.is_finite() {
+                        fraction.clamp(0.0, 1.0)
+                    } else {
+                        0.0
+                    };
+                    self.main.progress.set_fraction(fraction);
+                    if let Some(batch) = &mut self.audio_queue.borrow_mut().batch {
+                        batch.fraction = batch.fraction.max(fraction);
+                    }
+                }
+                Event::Final(mut segments) => {
+                    if let Some(batch) = &self.audio_queue.borrow().batch {
+                        for segment in &mut segments {
+                            segment.start_ms = segment.start_ms.saturating_add(batch.offset_ms);
+                            segment.end_ms = segment.end_ms.saturating_add(batch.offset_ms);
+                        }
+                    }
                     transcript_changed |= self.document.accept_final(segments);
                 }
                 Event::Provisional(text) => {
@@ -221,24 +312,25 @@ impl App {
                         seconds as u64 % 60
                     ));
                 }
-                Event::Finished(result) => {
-                    let cancelled = self.session.borrow_mut().finish();
-                    self.check_model();
-                    self.main.meter.set_value(0.0);
-                    match result {
-                        Ok(()) => self.main.status.set_text(if cancelled {
-                            "Cancelled. Completed text has been kept."
-                        } else {
-                            "Transcription complete."
-                        }),
-                        Err(error) => {
-                            self.main
-                                .status
-                                .set_text("Transcription failed. Completed text has been kept.");
-                            dialogs::message(&self.window, "Transcription failed", &error);
-                        }
+                Event::FileFinished(result) => {
+                    // Render this file before preparing the next boundary. The
+                    // same poll can contain events from more than one file.
+                    self.document.clear_provisional();
+                    self.document.render();
+                    transcript_changed = false;
+                    let has_next = self
+                        .audio_queue
+                        .borrow_mut()
+                        .advance(&result, self.document.end_ms());
+                    if has_next {
+                        self.document.prepare_file_append();
+                        self.main.progress.set_fraction(0.0);
                     }
                     self.refresh();
+                }
+                Event::Finished(result) => {
+                    self.finish_transcription(result);
+                    transcript_changed = false;
                 }
             }
         }
@@ -247,6 +339,92 @@ impl App {
         if transcript_changed {
             self.render_transcript();
         }
+    }
+
+    fn finish_transcription(&self, result: Result<Completion, String>) {
+        let file = matches!(
+            *self.session.borrow(),
+            TranscriptionSession::Running {
+                source: SessionSource::File,
+                ..
+            }
+        );
+        let cancelled = self.session.borrow_mut().finish();
+        self.document.clear_provisional();
+        self.document.render();
+        let batch = if file {
+            let batch = self.audio_queue.borrow_mut().batch.take();
+            self.clear_audio_queue();
+            batch
+        } else {
+            None
+        };
+        self.check_model();
+        self.main.meter.set_value(0.0);
+        if cancelled {
+            self.main
+                .status
+                .set_text("Cancelled. Completed text has been kept.");
+        } else if let Some(batch) =
+            batch.filter(|batch| !batch.incomplete.is_empty() || !batch.failures.is_empty())
+        {
+            self.show_batch_issues(&batch, result.as_ref().err().map(String::as_str));
+        } else {
+            match result {
+                Ok(Completion::Complete) => self.main.status.set_text("Transcription complete."),
+                // Defensive fallback: the GUI uses start_files even for one file,
+                // so truncation normally arrives in FileFinished, not Finished.
+                Ok(Completion::IncompleteFile) => self
+                    .main
+                    .status
+                    .set_text("Audio ended early. Recognized text has been kept."),
+                Err(error) => {
+                    self.main
+                        .status
+                        .set_text("Transcription failed. Completed text has been kept.");
+                    dialogs::message(&self.window, "Transcription failed", &error);
+                }
+            }
+        }
+        self.refresh();
+    }
+
+    fn show_batch_issues(&self, batch: &Batch, terminal_error: Option<&str>) {
+        let (heading, status, mut body) = if batch.incomplete.is_empty() {
+            (
+                "Some audio files failed",
+                "Batch finished with errors. Completed text has been kept.",
+                batch.failures.join("\n\n"),
+            )
+        } else {
+            let paths = batch
+                .incomplete
+                .iter()
+                .map(|path| format!("• {}", path.display()))
+                .collect::<Vec<_>>()
+                .join("\n");
+            let mut body = format!(
+                "These audio files ended before their declared length. Text from the readable portions was kept.\n\n{paths}"
+            );
+            if !batch.failures.is_empty() {
+                body.push_str("\n\nOther files failed:\n");
+                body.push_str(&batch.failures.join("\n\n"));
+            }
+            (
+                "Incomplete audio files",
+                "Batch finished with incomplete audio. Recognized text has been kept.",
+                body,
+            )
+        };
+        if let Some(error) = terminal_error {
+            self.main
+                .status
+                .set_text("Batch stopped before completion. Recognized text has been kept.");
+            body.push_str(&format!("\n\nBatch stopped: {error}"));
+        } else {
+            self.main.status.set_text(status);
+        }
+        dialogs::message(&self.window, heading, &body);
     }
 
     pub(super) fn refresh_transcript_editability(&self) {
@@ -260,6 +438,7 @@ impl App {
 
     pub(super) fn refresh_recognition_controls(&self) {
         let busy = self.busy();
+        self.preferences.stt_apply.set_sensitive(!busy);
         self.preferences
             .gpu
             .set_sensitive(!busy && transcription::gpu_available_in_build());
@@ -270,7 +449,6 @@ impl App {
     pub(super) fn refresh_transcription_controls(&self) {
         let busy = self.busy();
         let has_model = self.model_state.borrow().availability.is_available();
-        let has_text = !buffer_text(&self.main.transcript).trim().is_empty();
         let downloading = self.model_state.borrow().operation.is_running();
         // Release all state borrows before setting GTK properties, which can
         // synchronously emit notifications and invoke other UI callbacks.
@@ -284,17 +462,56 @@ impl App {
         };
         let cancelling = session_cancelling || self.model_state.borrow().operation.cancelling();
         let has_segments = self.document.has_segments();
+        let selected_audio = if session_cancelling {
+            None
+        } else {
+            self.audio_queue.borrow().selected().cloned()
+        };
+        let has_audio = selected_audio.is_some();
+        self.main
+            .record
+            .set_label(if has_audio { "Start" } else { "Record" });
+        self.main.record.set_tooltip_text(Some(if has_audio {
+            "Transcribe the selected audio files in order"
+        } else {
+            "Record from the microphone"
+        }));
+        self.main.selected_audio.set_visible(has_audio);
+        self.main.audio_expander.set_visible(has_audio);
+        self.main.audio_list.set_sensitive(!busy);
+        if let Some(path) = selected_audio {
+            let name = path
+                .file_name()
+                .unwrap_or(path.as_os_str())
+                .to_string_lossy();
+            let count = self.audio_queue.borrow().files.len();
+            self.main.selected_audio.set_text(&if count > 1 {
+                format!("{count} audio files · {name}")
+            } else {
+                format!("Audio: {name}")
+            });
+            self.main
+                .selected_audio
+                .set_tooltip_text(Some(&path.to_string_lossy()));
+        } else {
+            self.main.selected_audio.set_text("");
+            self.main.selected_audio.set_tooltip_text(None);
+        }
         self.main.open.set_sensitive(!busy && has_model);
         self.main.record.set_sensitive(!busy && has_model);
         self.main.stop.set_sensitive(can_stop);
         self.main
             .cancel
-            .set_sensitive((transcribing || downloading) && !cancelling);
+            .set_sensitive((transcribing || downloading || (has_audio && !busy)) && !cancelling);
         self.main.srt.set_sensitive(has_segments && !busy);
-        for button in [&self.main.copy, &self.main.txt] {
-            button.set_sensitive(has_text && !busy);
+        self.refresh_transcript_text_actions();
+    }
+
+    pub(super) fn refresh_transcript_text_actions(&self) {
+        let enabled = self.document.has_text() && !self.busy();
+        for button in [&self.main.copy, &self.main.txt, &self.main.rewrite] {
+            button.set_sensitive(enabled);
         }
-        self.main.rewrite.set_sensitive(has_text && !busy);
     }
 }
 

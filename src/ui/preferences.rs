@@ -212,14 +212,129 @@ impl LanguageSelector {
     }
 }
 
+fn llm_model_picker(saved_model: Option<&str>) -> (adw::ActionRow, gtk::SingleSelection) {
+    let initial_models: Vec<_> = saved_model.into_iter().collect();
+    // ComboRow always selects an item on a nonempty list. Let this picker
+    // show the offered IDs without selecting one on the user's behalf.
+    let selection = gtk::SingleSelection::builder()
+        .autoselect(false)
+        .model(&gtk::StringList::new(&initial_models))
+        .build();
+    if saved_model.is_some() {
+        selection.set_selected(0);
+    }
+    let factory = gtk::SignalListItemFactory::new();
+    factory.connect_setup(|_, item| {
+        let item = item.downcast_ref::<gtk::ListItem>().unwrap();
+        let label = gtk::Label::builder()
+            .xalign(0.0)
+            .hexpand(true)
+            .single_line_mode(true)
+            .ellipsize(gtk::pango::EllipsizeMode::Middle)
+            .build();
+        let check = gtk::Image::from_icon_name("object-select-symbolic");
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        row.append(&label);
+        row.append(&check);
+        item.set_child(Some(&row));
+        item.bind_property("selected", &check, "opacity")
+            .transform_to(|_, selected: bool| Some(if selected { 1.0 } else { 0.0 }))
+            .sync_create()
+            .build();
+    });
+    factory.connect_bind(|_, item| {
+        let item = item.downcast_ref::<gtk::ListItem>().unwrap();
+        let label = item
+            .child()
+            .unwrap()
+            .first_child()
+            .and_downcast::<gtk::Label>()
+            .unwrap();
+        let id = item
+            .item()
+            .and_downcast::<gtk::StringObject>()
+            .unwrap()
+            .string();
+        label.set_label(&id);
+        label.set_tooltip_text(Some(&id));
+    });
+    let list = gtk::ListView::new(Some(selection.clone()), Some(factory));
+    list.set_single_click_activate(true);
+    let scroll = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        // GTK ignores min_content_width when horizontal scrolling is disabled.
+        .width_request(320)
+        .max_content_height(300)
+        .propagate_natural_height(true)
+        .child(&list)
+        .build();
+    // Use the same native menu styling as ComboRow, with no separate list background.
+    let popover = gtk::Popover::builder()
+        .has_arrow(false)
+        .child(&scroll)
+        .build();
+    popover.add_css_class("menu");
+    // Reserve a constant amount of space, regardless of the model ID length.
+    let label = gtk::Label::builder()
+        .single_line_mode(true)
+        .ellipsize(gtk::pango::EllipsizeMode::Middle)
+        .width_chars(20)
+        .max_width_chars(20)
+        .build();
+    let button = gtk::MenuButton::builder()
+        .valign(Align::Center)
+        .popover(&popover)
+        .always_show_arrow(true)
+        .child(&label)
+        .build();
+    let weak_button = button.downgrade();
+    selection.connect_selected_item_notify(move |selection| {
+        if let Some(button) = weak_button.upgrade() {
+            let label = button.child().and_downcast::<gtk::Label>().unwrap();
+            let id = selection
+                .selected_item()
+                .and_downcast::<gtk::StringObject>()
+                .map(|id| id.string());
+            let text = id.as_deref().unwrap_or("Choose a model");
+            label.set_label(text);
+            button.set_tooltip_text(Some(text));
+            button.update_property(&[gtk::accessible::Property::Label(text)]);
+        }
+    });
+    selection.notify("selected-item");
+    let weak_popover = popover.downgrade();
+    list.connect_activate(move |list, position| {
+        if let Some(selection) = list.model().and_downcast::<gtk::SingleSelection>() {
+            selection.set_selected(position);
+        }
+        if let Some(popover) = weak_popover.upgrade() {
+            popover.popdown();
+        }
+    });
+    let row = adw::ActionRow::builder()
+        .title("Model")
+        .subtitle("Refresh to list models. Apply closes Settings and loads your selection; wait for Model ready before rewriting.")
+        .sensitive(saved_model.is_some())
+        .use_markup(false)
+        .build();
+    row.add_suffix(&button);
+    row.set_activatable_widget(Some(&button));
+    (row, selection)
+}
+
 pub struct Preferences {
     pub window: adw::PreferencesWindow,
     pub llm_host: adw::EntryRow,
     pub llm_port: adw::EntryRow,
     pub llm_https: adw::SwitchRow,
     pub llm_token: adw::PasswordEntryRow,
-    pub llm_test: gtk::Button,
     pub llm_status: adw::ActionRow,
+    pub llm_model: adw::ActionRow,
+    pub llm_model_selection: gtk::SingleSelection,
+    pub llm_reasoning: adw::ComboRow,
+    pub llm_refresh: gtk::Button,
+    pub llm_apply: gtk::Button,
+    pub stt_apply: gtk::Button,
     pub model_label: gtk::Label,
     pub select_model: gtk::Button,
     pub gpu: gtk::Switch,
@@ -243,7 +358,7 @@ impl Preferences {
             .hide_on_close(true)
             .destroy_with_parent(true)
             .default_width(760)
-            .default_height(580)
+            .default_height(650)
             .search_enabled(false)
             .build();
         let stt = adw::PreferencesPage::builder()
@@ -345,7 +460,17 @@ impl Preferences {
         device_row.add_suffix(&device);
         device_row.add_suffix(&device_refresh);
         config.add(&device_row);
+        let stt_apply = gtk::Button::with_label("Apply");
+        stt_apply.add_css_class("suggested-action");
+        stt_apply.set_halign(Align::End);
+        stt_apply.set_valign(Align::End);
+        let stt_footer = adw::PreferencesGroup::builder()
+            .valign(Align::End)
+            .vexpand(true)
+            .build();
+        stt_footer.add(&stt_apply);
         stt.add(&config);
+        stt.add(&stt_footer);
         window.add(&stt);
         let llm = adw::PreferencesPage::builder()
             .title("LLM")
@@ -371,28 +496,65 @@ impl Preferences {
         let llm_token = adw::PasswordEntryRow::builder()
             .title("Auth token (optional, session only)")
             .build();
-        let llm_test = gtk::Button::with_label("Test Connection");
-        llm_test.set_valign(Align::Center);
+        let llm_refresh = gtk::Button::with_label("Refresh Models");
+        llm_refresh.set_valign(Align::Center);
         let llm_status = adw::ActionRow::builder()
             .title("Connection")
-            .subtitle("Not tested")
+            .subtitle("Click Refresh Models to check the server.")
             .use_markup(false)
             .build();
-        llm_status.add_suffix(&llm_test);
+        llm_status.add_suffix(&llm_refresh);
+        let (llm_model, llm_model_selection) =
+            llm_model_picker(settings.llm_options.model.as_deref());
+        let llm_reasoning = adw::ComboRow::builder()
+            .title("Reasoning level")
+            .subtitle("Support depends on the model and server; default leaves it unchanged.")
+            .model(&gtk::StringList::new(&[
+                "Server default",
+                "Off",
+                "Low",
+                "Medium",
+                "High",
+            ]))
+            .selected(
+                crate::llm::Reasoning::ALL
+                    .iter()
+                    .position(|r| *r == settings.llm_options.reasoning)
+                    .unwrap_or(0) as u32,
+            )
+            .build();
         connection.add(&llm_host);
         connection.add(&llm_port);
         connection.add(&llm_https);
         connection.add(&llm_token);
         connection.add(&llm_status);
+        connection.add(&llm_model);
+        connection.add(&llm_reasoning);
+        let llm_apply = gtk::Button::with_label("Apply");
+        llm_apply.set_sensitive(settings.llm_options.model.is_some());
+        llm_apply.add_css_class("suggested-action");
+        llm_apply.set_halign(Align::End);
+        llm_apply.set_valign(Align::End);
+        let llm_footer = adw::PreferencesGroup::builder()
+            .valign(Align::End)
+            .vexpand(true)
+            .build();
+        llm_footer.add(&llm_apply);
         llm.add(&connection);
+        llm.add(&llm_footer);
         window.add(&llm);
         let preferences = Self {
             llm_host,
             llm_port,
             llm_https,
             llm_token,
-            llm_test,
             llm_status,
+            llm_model,
+            llm_model_selection,
+            llm_reasoning,
+            llm_refresh,
+            llm_apply,
+            stt_apply,
             window,
             model_label,
             select_model,

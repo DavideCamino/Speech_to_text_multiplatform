@@ -1,5 +1,5 @@
 //! UI-independent transcript data and lossless text/subtitle serialization.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Segment {
     pub start_ms: u64,
     pub end_ms: u64,
@@ -8,7 +8,7 @@ pub struct Segment {
     pub text: String,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Transcript {
     pub segments: Vec<Segment>,
 }
@@ -36,6 +36,34 @@ impl Transcript {
         }
     }
 
+    /// Start another source without adding empty subtitle cues or changing the
+    /// recovery schema. Prefix the first accepted cue's text with a file boundary.
+    pub fn append_file(&mut self, segments: Vec<Segment>) {
+        let previous = self.segments.len();
+        self.append(segments);
+        let (existing, added) = self.segments.split_at_mut(previous);
+        let Some(first) = added.first_mut() else {
+            return;
+        };
+        // Normally the final accepted cue already contains nonblank text. An
+        // imported snapshot may have blank cues, so fall back to earlier ones.
+        if existing
+            .iter()
+            .rev()
+            .any(|segment| segment.text.chars().any(|ch| !ch.is_whitespace()))
+        {
+            let trailing = existing
+                .iter()
+                .rev()
+                .flat_map(|segment| segment.text.chars().rev());
+            first.text = format!(
+                "{}{}",
+                file_separator(true, trailing),
+                first.text.trim_start()
+            );
+        }
+    }
+
     pub fn srt(&self) -> String {
         self.segments
             .iter()
@@ -53,6 +81,22 @@ impl Transcript {
     }
 }
 
+/// Only add the missing newline(s); empty sources never create separators.
+pub(crate) fn file_separator(
+    has_text: bool,
+    mut trailing: impl Iterator<Item = char>,
+) -> &'static str {
+    if !has_text {
+        ""
+    } else if trailing.next() != Some('\n') {
+        "\n\n"
+    } else if trailing.next() != Some('\n') {
+        "\n"
+    } else {
+        ""
+    }
+}
+
 fn timestamp(ms: u64) -> String {
     format!(
         "{:02}:{:02}:{:02},{:03}",
@@ -66,6 +110,59 @@ fn timestamp(ms: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn file_boundaries_survive_serialization_without_empty_subtitle_cues() {
+        let mut transcript = Transcript::default();
+        transcript.append_file(vec![Segment {
+            start_ms: 0,
+            end_ms: 1000,
+            text: " First.".into(),
+        }]);
+        transcript.append_file(vec![]);
+        transcript.append_file(vec![Segment {
+            start_ms: 1000,
+            end_ms: 2000,
+            text: " Second.".into(),
+        }]);
+        assert_eq!(transcript.text(), "First.\n\nSecond.");
+        assert_eq!(transcript.segments.len(), 2);
+        let srt = transcript.srt();
+        assert!(srt.contains("00:00:01,000 --> 00:00:02,000\nSecond."));
+        assert!(!srt.contains("\n\nSecond."));
+        let restored: Transcript =
+            serde_json::from_str(&serde_json::to_string(&transcript).unwrap()).unwrap();
+        assert_eq!(restored.text(), transcript.text());
+    }
+
+    #[test]
+    fn file_boundary_reads_newlines_across_segment_boundaries() {
+        for (prefix, expected) in [
+            (vec!["文", "字"], "文字\n\nNext."),
+            (vec!["文字", "\n"], "文字\n\nNext."),
+            (vec!["文字\n", "", "\n"], "文字\n\nNext."),
+            (vec!["　", "\n"], "Next."),
+        ] {
+            let mut transcript = Transcript {
+                segments: prefix
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, text)| Segment {
+                        start_ms: i as u64 * 100,
+                        end_ms: (i as u64 + 1) * 100,
+                        text: text.into(),
+                    })
+                    .collect(),
+            };
+            let start_ms = transcript.end_ms();
+            transcript.append_file(vec![Segment {
+                start_ms,
+                end_ms: start_ms + 100,
+                text: " Next.".into(),
+            }]);
+            assert_eq!(transcript.text(), expected);
+        }
+    }
+
     #[test]
     fn concatenates_raw_fragments_without_inventing_spaces() {
         for (fragments, expected) in [

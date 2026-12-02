@@ -2,6 +2,7 @@
 //! no widget is ever sent to an audio, network, or inference thread.
 mod actions;
 mod app;
+mod audio_queue;
 mod device_controller;
 mod dialogs;
 mod export;
@@ -14,6 +15,7 @@ mod menu;
 mod model_controller;
 mod models;
 mod preferences;
+mod recovery_controller;
 mod rewrite;
 mod task;
 mod text_zoom;
@@ -26,7 +28,7 @@ mod views;
 mod tests;
 
 use self::{app::App, task::background};
-use crate::settings::{self, Settings};
+use crate::settings::{self, StartupSettings};
 use adw::prelude::*;
 use std::{sync::mpsc, time::Duration};
 
@@ -55,39 +57,61 @@ pub fn build(application: &adw::Application) {
         )
         .build();
     loading.present();
-    let events = background(|| Settings::load().map_err(|error| format!("{error:#}")));
+    let events = background(|| {
+        let settings = StartupSettings::load();
+        let recovered = settings::data_dir()
+            .and_then(|directory| {
+                crate::recovery::load_at_startup(&directory.join(crate::recovery::FILE_NAME))
+            })
+            .map_err(|error| format!("{error:#}"));
+        (settings, recovered)
+    });
     let application = application.clone();
     gtk::glib::timeout_add_local(STARTUP_POLL_INTERVAL, move || {
         if !loading.is_visible() {
             return gtk::glib::ControlFlow::Break;
         }
-        let result = match events.try_recv() {
+        let (result, recovered) = match events.try_recv() {
             Ok(result) => result,
             Err(mpsc::TryRecvError::Empty) => return gtk::glib::ControlFlow::Continue,
-            Err(mpsc::TryRecvError::Disconnected) => {
-                Err("Preferences worker stopped unexpectedly".into())
-            }
+            Err(mpsc::TryRecvError::Disconnected) => (
+                StartupSettings::unavailable("Startup worker stopped unexpectedly".into()),
+                Ok(None),
+            ),
         };
-        let (settings, error) = match result {
-            Ok(settings) => (settings, None),
-            Err(error) => (Settings::default(), Some(error)),
-        };
-        build_loaded(&application, settings, error);
+        build_loaded(&application, result, recovered);
         loading.close();
         gtk::glib::ControlFlow::Break
     });
 }
 
-fn build_loaded(application: &adw::Application, settings: Settings, load_error: Option<String>) {
-    let app = App::new(Some(application), settings, settings::SaveWorker::new());
+fn build_loaded(
+    application: &adw::Application,
+    startup: StartupSettings,
+    recovered: Result<Option<crate::recovery::Snapshot>, String>,
+) {
+    let (settings, writer, load_warning) = startup.into_parts();
+    let app = App::new(Some(application), settings, writer);
     app.restore_prompts();
+    if let Ok(Some(snapshot)) = &recovered {
+        app.restore_recovery(snapshot);
+    }
     app.connect();
     app.refresh_devices();
     app.update_model_label();
     app.refresh();
     app.window.present();
-    if let Some(error) = load_error {
-        dialogs::message(&app.window, "Preferences could not be loaded", &error);
+    if let Some(warning) = load_warning {
+        dialogs::message(&app.window, "Preferences could not be loaded", &warning);
+    }
+    match recovered {
+        Ok(Some(_)) => app.consume_recovery(),
+        Ok(None) => {}
+        Err(error) => dialogs::message(
+            &app.window,
+            "Previous session could not be restored",
+            &error,
+        ),
     }
     // This main-loop source owns the controller until the window closes. All
     // widget callbacks hold weak references, avoiding widget/controller cycles.

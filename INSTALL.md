@@ -2,7 +2,7 @@
 
 [Application overview and usage](README.md) · [Build and package from source](BUILD_FROM_SOURCE.md)
 
-Use packages from the project's [GitHub Releases](https://github.com/DavideCamino/Speech_to_text_multiplatform/releases). If a release has no package for your platform, follow the source-build guide; the presence of packaging scripts does not mean a published binary is available.
+Use packages from the project's [GitHub Releases](https://github.com/DavideCamino/Speech_to_text_multiplatform/releases). If a release has no package for your platform, follow the source-build guide; the presence of packaging scripts does not mean a published binary is available. The usage and saved-data sections describe Speech2Text **2.0**. If you are using an older release, refer to the documentation from its release tag.
 
 The packaged targets are **Linux x86_64** and **Windows 10/11 x86_64**, with CPU and Vulkan support. Vulkan needs a compatible GPU and current vendor drivers; CPU mode remains available. Models are not included. You do not need Rust, Python, a Vulkan SDK, or a separate GTK installation to use the Windows package; Flatpak obtains its runtime separately.
 
@@ -10,9 +10,9 @@ Checksums detect corruption, not publisher identity independently of the downloa
 
 ## Linux: Flatpak
 
-### Install
+### One-time Flatpak setup
 
-Install Flatpak using your distribution's package manager. For example:
+If this is your first time using Flatpak, install it with your distribution's package manager. For example:
 
 ```sh
 # Ubuntu / Debian
@@ -22,17 +22,40 @@ sudo apt install flatpak
 sudo pacman -S flatpak
 ```
 
-Add Flathub for the required runtime, then download `Speech2Text-x86_64.flatpak` and `SHA256SUMS` from the same release. Run the following from the download directory:
+Add Flathub for the required runtime if it is not already configured for your user:
 
 ```sh
 flatpak remote-add --user --if-not-exists flathub \
   https://flathub.org/repo/flathub.flatpakrepo
+```
+
+### Download and verify the bundle
+
+Download `Speech2Text-x86_64.flatpak` and `SHA256SUMS` from the same release. In the download directory, verify the bundle before installing:
+
+```sh
 sha256sum --check SHA256SUMS
+```
+
+### Install Speech2Text
+
+**This is the only command that installs Speech2Text.** Run it from the folder containing the downloaded bundle:
+
+```sh
 flatpak install --user ./Speech2Text-x86_64.flatpak
+```
+
+Accept installation of the required runtime if prompted.
+
+### Launch Speech2Text
+
+Open **Speech2Text** from your desktop application launcher, or run:
+
+```sh
 flatpak run io.github.davidecamino.Speech2Text
 ```
 
-Accept installation of the required runtime. After installation, Speech2Text should also appear in your desktop application launcher; log out and back in if this is your first Flatpak setup and it does not appear.
+If this is your first Flatpak setup and Speech2Text does not appear in the launcher, log out and back in.
 
 This is a **sideloaded bundle**, not a Flathub application. The sandbox uses desktop file portals, PulseAudio access for microphones, and GPU access. It does not request unrestricted access to your home directory. Keep your desktop portal services and graphics drivers working and up to date; NVIDIA also uses Vulkan in this package, not CUDA.
 
@@ -91,7 +114,17 @@ Default locations:
 | Linux native build | `~/.config/speech2text/settings.json` | `~/.local/share/speech2text/models/` |
 | Windows | `%APPDATA%\Speech2Text\config\settings.json` | `%APPDATA%\Speech2Text\data\models\` |
 
-Native Linux paths respect `XDG_CONFIG_HOME` and `XDG_DATA_HOME`. Models selected with **Use Original** stay at their original location. Exports go to your selected destination; transcripts and rewrite results are not automatically saved.
+Native Linux paths respect `XDG_CONFIG_HOME` and `XDG_DATA_HOME`. Models selected with **Use Original** stay at their original location. Exports go to your selected destination.
+
+If `settings.json` contains invalid preferences, the app starts with defaults and shows the path of the backup in a sibling `settings-unreadable-*` directory. If the file can't be read or backed up, the app leaves it untouched and won't save over it. These backups can contain unencrypted prompts.
+
+Choosing **Autosave & Close** stores `recovery.json` in the data folder (alongside the `models` directory):
+
+- Linux Flatpak: `~/.var/app/io.github.davidecamino.Speech2Text/data/speech2text/recovery.json`
+- Linux native build: `~/.local/share/speech2text/recovery.json`
+- Windows: `%APPDATA%\Speech2Text\data\recovery.json`
+
+This temporary file contains unencrypted transcript/rewrite text, prompts, original subtitles, and unsaved-state information—not audio or authentication tokens. The next launch deletes it after successful restoration. If the file is unreadable, the app tries to move it into a unique `recovery-unreadable-*` backup directory beside `recovery.json` and shows the backup path. If it cannot move the file, it leaves the original in place and will not overwrite it with a new autosave. This is not periodic autosaving or crash recovery.
 
 Older Windows builds used `%APPDATA%\Davide Camino\Speech2Text\`. There is no automatic migration: with the app closed, copy the old `config` and `data` folders into `%APPDATA%\Speech2Text\` if needed, backing up any existing files first. Reselect the model afterward if its saved path points to the old folder.
 

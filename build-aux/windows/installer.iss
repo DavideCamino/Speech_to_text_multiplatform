@@ -1,4 +1,4 @@
-; Compile with ISCC /DAppVersion=1.0.0 build-aux/windows/installer.iss
+; Pass the Cargo.toml package version as /DAppVersion when compiling with ISCC.
 #ifndef AppVersion
   #error AppVersion must be supplied by the build workflow
 #endif

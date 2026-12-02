@@ -1,6 +1,5 @@
 //! Widget signals and window/menu actions, with weak controller references.
 use super::{app::App, dialogs, export::ExportKind, markdown_document, menu, views::buffer_text};
-use crate::transcription::Source;
 use adw::prelude::*;
 use std::rc::Rc;
 
@@ -31,7 +30,8 @@ impl App {
             if let Some(app) = weak.upgrade()
                 && app.document.record_user_edit()
             {
-                app.refresh();
+                app.refresh_unsaved_indicator();
+                app.refresh_transcript_text_actions();
             }
         });
     }
@@ -94,6 +94,11 @@ impl App {
     }
 
     fn connect_preferences_actions(self: &Rc<Self>) {
+        on_click(&self.preferences.stt_apply, self, |app| {
+            if !app.busy() {
+                app.preferences.window.close();
+            }
+        });
         on_click(&self.preferences.device_refresh, self, |app| {
             app.refresh_devices()
         });
@@ -103,6 +108,7 @@ impl App {
                 app.preferences.update_device_status();
             }
         });
+        // Both Apply buttons and ordinary close save through this handler.
         let weak = Rc::downgrade(self);
         self.preferences.window.connect_close_request(move |_| {
             if let Some(app) = weak.upgrade() {
@@ -119,7 +125,7 @@ impl App {
         });
         on_click(&self.models.browse, self, |app| {
             let weak = Rc::downgrade(&app);
-            dialogs::open(&app.models.window, true, move |path| {
+            dialogs::open_model(&app.models.window, move |path| {
                 if let Some(app) = weak.upgrade() {
                     app.ask_import(path);
                 }
@@ -138,15 +144,13 @@ impl App {
     fn connect_transcription_actions(self: &Rc<Self>) {
         on_click(&self.main.open, self, |app| {
             let weak = Rc::downgrade(&app);
-            dialogs::open(&app.window, false, move |path| {
+            dialogs::open_audio(&app.window, move |paths| {
                 if let Some(app) = weak.upgrade() {
-                    app.request_start(Source::File(path));
+                    app.queue_audios(paths);
                 }
             });
         });
-        on_click(&self.main.record, self, |app| {
-            app.request_start(Source::Microphone)
-        });
+        on_click(&self.main.record, self, |app| app.start_selected_source());
         on_click(&self.main.stop, self, |app| app.request_stop());
         on_click(&self.main.cancel, self, |app| app.request_cancel());
         on_click(&self.main.copy, self, |app| {
@@ -166,13 +170,51 @@ impl App {
     }
 
     fn connect_rewrite_actions(self: &Rc<Self>) {
-        on_click(&self.preferences.llm_test, self, |app| app.test_llm());
+        on_click(&self.preferences.llm_refresh, self, |app| {
+            app.refresh_llm_models()
+        });
+        on_click(&self.preferences.llm_apply, self, |app| app.apply_llm());
+        for entry in [
+            self.preferences.llm_host.upcast_ref::<gtk::Editable>(),
+            self.preferences.llm_port.upcast_ref::<gtk::Editable>(),
+            self.preferences.llm_token.upcast_ref::<gtk::Editable>(),
+        ] {
+            let weak = Rc::downgrade(self);
+            entry.connect_changed(move |_| {
+                if let Some(app) = weak.upgrade() {
+                    app.llm_connection_changed();
+                }
+            });
+        }
+        let weak = Rc::downgrade(self);
+        self.preferences.llm_https.connect_active_notify(move |_| {
+            if let Some(app) = weak.upgrade() {
+                app.llm_connection_changed();
+            }
+        });
+        let weak = Rc::downgrade(self);
+        self.preferences
+            .llm_model_selection
+            .connect_selected_item_notify(move |_| {
+                if let Some(app) = weak.upgrade() {
+                    app.llm_model_changed();
+                }
+            });
+        let weak = Rc::downgrade(self);
+        self.preferences
+            .llm_reasoning
+            .connect_selected_notify(move |_| {
+                if let Some(app) = weak.upgrade() {
+                    app.settings.borrow_mut().llm_options.reasoning = app.llm_options().reasoning;
+                    app.persist();
+                }
+            });
         on_click(&self.rewrite.stop, self, |app| app.request_rewrite_stop());
         on_click(&self.rewrite.back, self, |app| {
             app.stack.set_visible_child_name("main")
         });
         on_click(&self.rewrite.run, self, |app| {
-            if app.busy() {
+            if !app.can_start_llm_task() {
                 return;
             }
             let run = |app: &App| app.start_rewrite();
