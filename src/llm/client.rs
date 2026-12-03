@@ -258,15 +258,18 @@ impl Client {
                     .context("Could not read generation stream")
             })
             .await?;
-            let deltas = match chunk {
-                Some(chunk) => decoder.push(&chunk)?,
-                None => decoder.finish()?,
+            let mut deltas = Vec::new();
+            let status = match chunk {
+                Some(chunk) => decoder.push(&chunk, &mut deltas),
+                None => decoder.finish(&mut deltas),
             };
             for text in deltas {
                 output_bytes += text.len();
                 ensure!(output_bytes <= 512 * 1024, "Response limit");
                 emit(text).await?;
             }
+            // Deliver completed events before reporting a later stream error.
+            status?;
             if decoder.done {
                 return Ok(());
             }

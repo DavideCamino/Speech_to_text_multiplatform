@@ -13,8 +13,8 @@ pub struct Decoder {
     pub done: bool,
 }
 impl Decoder {
-    pub fn push(&mut self, bytes: &[u8]) -> Result<Vec<String>> {
-        let mut output = Vec::new();
+    /// Appends completed deltas even when a later event in this chunk fails.
+    pub fn push(&mut self, bytes: &[u8], output: &mut Vec<String>) -> Result<()> {
         for fragment in bytes.split_inclusive(|&byte| byte == b'\n') {
             if self.done {
                 break;
@@ -30,16 +30,16 @@ impl Decoder {
                 break;
             };
             if self.pending.is_empty() {
-                self.read_line(line, &mut output)?;
+                self.read_line(line, output)?;
             } else {
                 let mut pending = std::mem::take(&mut self.pending);
                 pending.extend_from_slice(line);
-                self.read_line(&pending, &mut output)?;
+                self.read_line(&pending, output)?;
                 pending.clear();
                 self.pending = pending;
             }
         }
-        Ok(output)
+        Ok(())
     }
 
     fn read_line(&mut self, line: &[u8], output: &mut Vec<String>) -> Result<()> {
@@ -88,13 +88,13 @@ impl Decoder {
         }
         Ok(())
     }
-    pub fn finish(&mut self) -> Result<Vec<String>> {
-        let output = self.push(b"\n\n")?;
+    pub fn finish(&mut self, output: &mut Vec<String>) -> Result<()> {
+        self.push(b"\n\n", output)?;
         ensure!(
             self.done,
             "Connection ended before the generation completed"
         );
-        Ok(output)
+        Ok(())
     }
 }
 
@@ -106,23 +106,40 @@ mod tests {
         let wire = ": keepalive\r\n\r\ndata: {\"choices\":[{\"delta\":{\"content\":\"héllo\"}}]}\r\n\r\ndata: [DONE]\r\n\r\n";
         for size in 1..wire.len() {
             let mut decoder = Decoder::default();
-            let mut text = String::new();
+            let mut text = Vec::new();
             for chunk in wire.as_bytes().chunks(size) {
-                text.extend(decoder.push(chunk).unwrap());
+                decoder.push(chunk, &mut text).unwrap();
             }
-            text.extend(decoder.finish().unwrap());
-            assert_eq!(text, "héllo");
+            decoder.finish(&mut text).unwrap();
+            assert_eq!(text, ["héllo"]);
         }
     }
+    #[test]
+    fn completed_delta_survives_server_error_at_every_split() {
+        let wire = b"data: {\"choices\":[{\"delta\":{\"content\":\"hello\"}}]}\n\ndata: {\"error\":{}}\n\n";
+        for split in 0..=wire.len() {
+            let mut decoder = Decoder::default();
+            let mut text = Vec::new();
+            let error = [&wire[..split], &wire[split..]]
+                .into_iter()
+                .try_for_each(|chunk| decoder.push(chunk, &mut text))
+                .unwrap_err();
+            assert_eq!(text, ["hello"], "split at {split}");
+            assert_eq!(error.to_string(), "Server reported a generation error");
+        }
+    }
+
     #[test]
     fn empty_data_lines_count_toward_the_event_limit() {
         let mut decoder = Decoder::default();
         let lines = b"data:\n".repeat(4096);
+        let mut output = Vec::new();
         for _ in 0..MAX_EVENT_BYTES / 4096 {
-            assert!(decoder.push(&lines).unwrap().is_empty());
+            decoder.push(&lines, &mut output).unwrap();
         }
+        assert!(output.is_empty());
         assert_eq!(decoder.data.len(), MAX_EVENT_BYTES);
-        let error = decoder.push(b"data:\n").unwrap_err();
+        let error = decoder.push(b"data:\n", &mut output).unwrap_err();
         assert_eq!(error.to_string(), "SSE event too large");
         assert_eq!(decoder.data.len(), MAX_EVENT_BYTES);
     }
@@ -132,15 +149,20 @@ mod tests {
         let mut wire = vec![b'x'; MAX_LINE_BYTES];
         wire[0] = b':'; // Even ignored comment lines must respect the limit.
         wire.push(b'\n');
+        let mut output = Vec::new();
         for suffix in [&wire[..], &wire[..MAX_LINE_BYTES]] {
-            let error = Decoder::default().push(suffix).unwrap_err();
+            let error = Decoder::default().push(suffix, &mut output).unwrap_err();
             assert_eq!(error.to_string(), "SSE line too large");
         }
         let mut decoder = Decoder::default();
         let split = MAX_LINE_BYTES - 1;
-        assert!(decoder.push(&wire[..split]).unwrap().is_empty());
+        decoder.push(&wire[..split], &mut output).unwrap();
+        assert!(output.is_empty());
         assert_eq!(
-            decoder.push(&wire[split..]).unwrap_err().to_string(),
+            decoder
+                .push(&wire[split..], &mut output)
+                .unwrap_err()
+                .to_string(),
             "SSE line too large"
         );
         assert_eq!(decoder.pending.len(), split);
@@ -149,27 +171,33 @@ mod tests {
     #[test]
     fn multiline_events_join_and_reset_between_dispatches() {
         let mut decoder = Decoder::default();
-        let text = decoder.push(b"data:\r\ndata: {\"choices\":\r\ndata: [{\"delta\":{\"content\":\"first\"}}]}\r\n\r\n").unwrap();
+        let mut text = Vec::new();
+        decoder.push(b"data:\r\ndata: {\"choices\":\r\ndata: [{\"delta\":{\"content\":\"first\"}}]}\r\n\r\n", &mut text).unwrap();
         assert_eq!(text, ["first"]);
         assert!(decoder.data.is_empty());
-        assert!(
-            decoder
-                .push(b"data: {\"usage\":{}}\n\n")
-                .unwrap()
-                .is_empty()
-        );
+        text.clear();
+        decoder
+            .push(b"data: {\"usage\":{}}\n\n", &mut text)
+            .unwrap();
+        assert!(text.is_empty());
         assert!(decoder.data.is_empty());
-        assert!(decoder.push(b"data: [DONE]\n\n").unwrap().is_empty());
+        decoder.push(b"data: [DONE]\n\n", &mut text).unwrap();
+        assert!(text.is_empty());
         assert!(decoder.done);
     }
 
     #[test]
     fn truncated_and_invalid_streams_fail() {
-        assert!(Decoder::default().finish().is_err());
-        assert!(Decoder::default().push(b"data: nope\n\n").is_err());
+        let mut output = Vec::new();
+        assert!(Decoder::default().finish(&mut output).is_err());
         assert!(
             Decoder::default()
-                .push(b"data: {\"error\":\"secret\"}\n\n")
+                .push(b"data: nope\n\n", &mut output)
+                .is_err()
+        );
+        assert!(
+            Decoder::default()
+                .push(b"data: {\"error\":\"secret\"}\n\n", &mut output)
                 .is_err()
         );
     }
