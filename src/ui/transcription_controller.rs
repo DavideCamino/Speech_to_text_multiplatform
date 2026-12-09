@@ -167,10 +167,6 @@ impl App {
         self.document.reset();
     }
 
-    pub(super) fn has_transcript(&self) -> bool {
-        self.document.has_segments() || self.main.transcript.buffer().char_count() != 0
-    }
-
     pub(super) fn request_start(self: &Rc<Self>, source: Source) {
         if self.busy() {
             return;
@@ -186,7 +182,9 @@ impl App {
             );
             return;
         }
-        if !self.has_transcript() {
+        // Original cues remain exportable after edits, but only visible text
+        // warrants a Replace/Append choice when starting a new transcription.
+        if !self.document.has_text() {
             self.start(source, false);
             return;
         }

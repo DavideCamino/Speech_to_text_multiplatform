@@ -79,6 +79,7 @@ fn settings_pages_and_menu_surfaces_build() {
         models::model_library_window(&parent),
         models::replacement_confirmation(),
         transcription::editable_transcript(),
+        transcription::blank_transcript_starts_fresh(),
         transcription::transcript_document_states(),
         transcription::transcription_session_controls(),
         model_controller::tests::operation_controls(),

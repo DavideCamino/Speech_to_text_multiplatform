@@ -23,7 +23,6 @@ pub(super) fn transcript_text_presence_tracks_unicode_and_undo() {
             assert_eq!(button.is_sensitive(), present);
         }
     };
-    assert!(app.has_transcript()); // A whitespace-only buffer is not literally empty.
     assert_text_presence(false);
     buffer.begin_user_action();
     buffer.insert(&mut buffer.iter_at_offset(1), "界");
