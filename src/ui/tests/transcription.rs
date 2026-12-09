@@ -369,7 +369,18 @@ pub(super) fn transcription_session_controls() {
     };
     app.refresh();
     assert!(app.main.stop.is_sensitive() && app.main.cancel.is_sensitive());
+    let (meter, record) = crate::audio::CaptureMeter::simulated(2);
+    record(&[0.25, -0.5]);
+    tx.send(Event::MeterReady(meter.clone())).unwrap();
+    app.poll_transcription();
+    assert_eq!(app.main.meter.value(), 0.5);
+    assert!(app.main.status.text().contains("00:01"));
+    record(&[0.75, 0.0]);
+    app.poll_transcription(); // No event from the transcription worker.
+    assert_eq!(app.main.meter.value(), 0.75);
+    assert!(app.main.status.text().contains("00:02"));
     app.main.stop.emit_clicked();
+    assert_eq!(app.main.meter.value(), 0.0);
     assert!(stop.load(Ordering::Relaxed));
     assert!(!cancel.load(Ordering::Relaxed));
     app.refresh();
@@ -380,13 +391,10 @@ pub(super) fn transcription_session_controls() {
     );
     let status = app.main.status.text();
     tx.send(Event::Status("late worker status".into())).unwrap();
-    tx.send(Event::Meter {
-        seconds: 2.0,
-        level: 0.8,
-    })
-    .unwrap();
+    tx.send(Event::MeterReady(meter)).unwrap();
     app.poll_transcription();
     assert_eq!(app.main.status.text(), status);
+    assert_eq!(app.main.meter.value(), 0.0);
     app.main.cancel.emit_clicked();
     assert!(cancel.load(Ordering::Relaxed));
     for _ in 0..3 {

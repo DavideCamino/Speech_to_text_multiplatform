@@ -120,6 +120,7 @@ impl App {
         if !self.session.borrow().request_stop() {
             return;
         }
+        self.clear_capture_meter();
         self.main.status.set_text(
             "Stopping recording… finishing buffered audio. Any model load must finish first.",
         );
@@ -128,6 +129,9 @@ impl App {
 
     pub(super) fn request_cancel(&self) {
         let transcribing = self.session.borrow().request_cancel();
+        if transcribing {
+            self.clear_capture_meter();
+        }
         let cleared_audio = !self.audio_queue.borrow().files.is_empty();
         // Keep offsets and boundaries until the terminal event, so any final
         // cues already queued by the worker can still be applied correctly.
@@ -300,17 +304,11 @@ impl App {
                 Event::Provisional(text) => {
                     transcript_changed |= self.document.set_provisional(text);
                 }
-                Event::Meter { seconds, level } => {
-                    if self.session.borrow().stopping() {
-                        self.main.meter.set_value(0.0);
-                        continue;
+                Event::MeterReady(meter) => {
+                    let session = self.session.borrow();
+                    if session.is_recording() && !session.stopping() {
+                        self.capture_meter.replace(Some(meter));
                     }
-                    self.main.meter.set_value(level.clamp(0.0, 1.0));
-                    self.main.status.set_text(&format!(
-                        "Recording {:02}:{:02} · grey text is provisional",
-                        seconds as u64 / 60,
-                        seconds as u64 % 60
-                    ));
                 }
                 Event::FileFinished(result) => {
                     // Render this file before preparing the next boundary. The
@@ -334,11 +332,25 @@ impl App {
                 }
             }
         }
+        if let Some(meter) = self.capture_meter.borrow().as_ref() {
+            let (seconds, level) = meter.snapshot();
+            self.main.meter.set_value(level.clamp(0.0, 1.0));
+            self.main.status.set_text(&format!(
+                "Recording {:02}:{:02} · grey text is provisional",
+                seconds as u64 / 60,
+                seconds as u64 % 60
+            ));
+        }
         // Final/provisional events often arrive together. Render the accepted
         // suffix and latest provisional hypothesis only once per polling tick.
         if transcript_changed {
             self.render_transcript();
         }
+    }
+
+    pub(super) fn clear_capture_meter(&self) {
+        self.capture_meter.take();
+        self.main.meter.set_value(0.0);
     }
 
     fn finish_transcription(&self, result: Result<Completion, String>) {
@@ -360,7 +372,7 @@ impl App {
             None
         };
         self.check_model();
-        self.main.meter.set_value(0.0);
+        self.clear_capture_meter();
         if cancelled {
             self.main
                 .status
