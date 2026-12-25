@@ -114,7 +114,7 @@ fn build_loaded(
             &error,
         ),
     }
-    app.start_update_check();
+    app.check_for_updates(false);
     // This main-loop source owns the controller until the window closes. All
     // widget callbacks hold weak references, avoiding widget/controller cycles.
     gtk::glib::timeout_add_local(WORKER_POLL_INTERVAL, move || {

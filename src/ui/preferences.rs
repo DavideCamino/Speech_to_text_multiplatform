@@ -324,6 +324,9 @@ fn llm_model_picker(saved_model: Option<&str>) -> (adw::ActionRow, gtk::SingleSe
 
 pub struct Preferences {
     pub window: adw::PreferencesWindow,
+    pub update_on_startup: adw::SwitchRow,
+    pub update_check: gtk::Button,
+    pub update_status: adw::ActionRow,
     pub llm_host: adw::EntryRow,
     pub llm_port: adw::EntryRow,
     pub llm_https: adw::SwitchRow,
@@ -361,6 +364,29 @@ impl Preferences {
             .default_height(650)
             .search_enabled(false)
             .build();
+        let general = adw::PreferencesPage::builder()
+            .title("General")
+            .name("general")
+            .icon_name("preferences-system-symbolic")
+            .build();
+        let updates = adw::PreferencesGroup::builder().title("Updates").build();
+        let update_on_startup = adw::SwitchRow::builder()
+            .title("Check for updates automatically")
+            .subtitle("Check GitHub for a newer stable release at startup")
+            .active(settings.check_updates_on_startup)
+            .build();
+        let update_check = gtk::Button::with_label("Check Now");
+        update_check.set_valign(Align::Center);
+        let update_status = adw::ActionRow::builder()
+            .title("Check for updates")
+            .subtitle(concat!("Installed version: ", env!("CARGO_PKG_VERSION")))
+            .use_markup(false)
+            .build();
+        update_status.add_suffix(&update_check);
+        updates.add(&update_on_startup);
+        updates.add(&update_status);
+        general.add(&updates);
+        window.add(&general);
         let stt = adw::PreferencesPage::builder()
             .title("Speech to Text")
             .name("stt")
@@ -556,6 +582,9 @@ impl Preferences {
             llm_apply,
             stt_apply,
             window,
+            update_on_startup,
+            update_check,
+            update_status,
             model_label,
             select_model,
             gpu,

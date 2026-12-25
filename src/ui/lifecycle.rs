@@ -43,6 +43,7 @@ impl App {
 
     fn capture_controls(&self) {
         let mut settings = self.settings.borrow_mut();
+        settings.check_updates_on_startup = self.preferences.update_on_startup.is_active();
         settings.language = self.preferences.language.selected_language();
         settings.use_gpu = self.preferences.gpu.is_active();
         settings.gpu_backend = self
