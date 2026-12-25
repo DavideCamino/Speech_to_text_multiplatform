@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- A background check for newer stable GitHub releases at startup. Installed Windows builds can download, verify, and launch the new setup from the app. Linux and portable Windows builds offer a link to the release instead.
+
 ## 2.0.0 — 2026-12-01
 
 ### Added

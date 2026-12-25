@@ -7,3 +7,4 @@ mod storage;
 pub mod transcript;
 pub mod transcription;
 pub mod ui;
+mod update;

@@ -124,6 +124,7 @@ class WindowsPackagingTests(unittest.TestCase):
                 path.write_text(content, encoding="utf-8")
                 return path
             binary = put("target/release/speech2text.exe")
+            put("target/release/speech2text-updater.exe", "installer-only helper")
             put("target/windows-msys2-packages.txt", "example-package 1.0-1\n")
             put("Cargo.toml", '[package]\nname="speech2text"\nversion="0.1.0"\n')
             put("Cargo.lock")
@@ -166,6 +167,7 @@ class WindowsPackagingTests(unittest.TestCase):
                                  "licenses/LICENSES.txt",
                                  "share/icons/hicolor/scalable/apps/io.github.davidecamino.Speech2Text.svg"]:
                     self.assertIn("Speech2Text/" + expected, names)
+                self.assertFalse(any(Path(name).name.casefold() == "speech2text-updater.exe" for name in names))
                 self.assertFalse(any(name.endswith(("icon-theme.cache", "loaders.cache")) for name in names))
                 self.assertFalse(any("\\" in name for name in names))
                 self.assertIn(b"project license is MIT", output.read("Speech2Text/licenses/LICENSES.txt"))

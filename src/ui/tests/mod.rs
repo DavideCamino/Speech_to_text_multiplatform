@@ -47,6 +47,8 @@ fn settings_pages_and_menu_surfaces_build() {
         unsaved::transcript_text_presence_tracks_unicode_and_undo(),
         lifecycle::empty_edits_close_without_autosave(),
         lifecycle::autosave_and_recovery(),
+        lifecycle::update_handoff_respects_cancellation_and_autosave(),
+        super::update::test_release_notice(),
         lifecycle::close_confirmation_offers_autosave_for_new_worker_output(),
         lifecycle::failed_autosave_keeps_content(),
         lifecycle::discard_after_preferences_failure_removes_snapshot(),

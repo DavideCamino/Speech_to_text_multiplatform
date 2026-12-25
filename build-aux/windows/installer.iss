@@ -1,9 +1,13 @@
-; Pass the Cargo.toml package version as /DAppVersion when compiling with ISCC.
+; Pass the package version and the absolute path to the installer-only helper to ISCC.
 #ifndef AppVersion
   #error AppVersion must be supplied by the build workflow
 #endif
+#ifndef UpdateHelper
+  #error UpdateHelper must point to the built speech2text-updater.exe
+#endif
 
 [Setup]
+; The updater reads InstallLocation from Inno's existing HKCU uninstall entry.
 AppId={{4AC91456-10AD-4FCE-94A7-7726C5881DD5}
 AppName=Speech2Text
 AppVersion={#AppVersion}
@@ -30,6 +34,7 @@ SetupLogging=yes
 Name: desktopicon; Description: "Create a desktop shortcut"; GroupDescription: "Shortcuts:"; Flags: unchecked
 
 ; Remove obsolete runtime files on upgrade, never user preferences or models.
+; The updater must not run from {app}\bin while Setup replaces this tree.
 [InstallDelete]
 Type: filesandordirs; Name: "{app}\bin"
 Type: filesandordirs; Name: "{app}\lib"
@@ -39,6 +44,7 @@ Type: filesandordirs; Name: "{app}\licenses"
 
 [Files]
 Source: "..\..\dist\Speech2Text\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#UpdateHelper}"; DestDir: "{app}\bin"; DestName: "speech2text-updater.exe"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\Speech2Text"; Filename: "{app}\Start-Speech2Text.cmd"; WorkingDir: "{app}"; IconFilename: "{app}\bin\speech2text.exe"

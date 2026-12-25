@@ -133,6 +133,49 @@ pub(super) fn close_confirmation_offers_autosave_for_new_worker_output() {
     }
 }
 
+pub(super) fn update_handoff_respects_cancellation_and_autosave() {
+    use crate::recovery;
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join(recovery::FILE_NAME);
+    let mut app = test_app();
+    Rc::get_mut(&mut app).unwrap().recovery_path = Some(path.clone());
+    app.connect();
+    app.main
+        .transcript
+        .buffer()
+        .set_text("Unsaved update draft");
+    app.window.present();
+
+    let handoffs = Arc::new(AtomicUsize::new(0));
+    let count = handoffs.clone();
+    app.request_update_close(Box::new(move || {
+        count.fetch_add(1, Ordering::Relaxed);
+        Ok(())
+    }));
+    respond_to_close(&close_dialog(&app), "cancel");
+    assert!(app.update.borrow().handoff.is_none());
+    assert_eq!(app.lifecycle.get(), WindowLifecycle::Open);
+    assert_eq!(handoffs.load(Ordering::Relaxed), 0);
+    assert!(!path.exists());
+
+    let count = handoffs.clone();
+    let snapshot_path = path.clone();
+    app.request_update_close(Box::new(move || {
+        let saved = recovery::load(&snapshot_path).unwrap().unwrap();
+        assert_eq!(saved.transcript.text, "Unsaved update draft");
+        count.fetch_add(1, Ordering::Relaxed);
+        Ok(())
+    }));
+    respond_to_close(&close_dialog(&app), "autosave");
+    assert_eq!(handoffs.load(Ordering::Relaxed), 0);
+    wait_for_background("autosave before update handoff", || {
+        app.poll();
+        app.lifecycle.get() == WindowLifecycle::ReadyToClose
+    });
+    assert_eq!(handoffs.load(Ordering::Relaxed), 1);
+    assert!(path.exists());
+}
+
 pub(super) fn autosave_and_recovery() {
     use crate::{recovery, transcript::Segment, ui::views::buffer_text};
     let root = tempfile::tempdir().unwrap();

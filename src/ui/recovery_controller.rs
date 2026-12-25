@@ -185,13 +185,14 @@ impl App {
                             match response.as_str() {
                                 "retry" => app.autosave_and_close(),
                                 "close" => app.close_without_saving(),
-                                _ => {}
+                                _ => app.cancel_pending_update(),
                             }
                         }
                     },
                 );
             }
             Err(error) => {
+                self.cancel_pending_update();
                 self.refresh();
                 dialogs::message(
                     &self.window,

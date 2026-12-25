@@ -19,6 +19,8 @@ use std::{
 pub(super) struct App {
     pub(super) window: adw::ApplicationWindow,
     pub(super) unsaved_indicator: gtk::Label,
+    pub(super) update_banner: adw::Banner,
+    pub(super) update: RefCell<super::update::State>,
     pub(super) stack: gtk::Stack,
     pub(super) main: MainView,
     pub(super) preferences: preferences::Preferences,
@@ -80,7 +82,12 @@ impl App {
         header.set_title_widget(Some(&title));
         header.pack_end(&menu::button());
         toolbar.add_top_bar(&header);
-        toolbar.set_content(Some(&stack));
+        let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        let update_banner = adw::Banner::new("");
+        content.append(&update_banner);
+        stack.set_vexpand(true);
+        content.append(&stack);
+        toolbar.set_content(Some(&content));
         let window = adw::ApplicationWindow::builder()
             .title("Speech2Text")
             .default_width(980)
@@ -102,6 +109,8 @@ impl App {
         Rc::new(Self {
             window,
             unsaved_indicator,
+            update_banner,
+            update: RefCell::default(),
             stack,
             main,
             preferences,
@@ -162,6 +171,7 @@ impl App {
         // Render one ETA from the latest metadata and all file events processed this tick.
         self.refresh_file_progress();
         self.poll_model_download();
+        self.poll_update();
     }
 
     /// Empty edits are still tracked internally, but need neither export nor recovery.

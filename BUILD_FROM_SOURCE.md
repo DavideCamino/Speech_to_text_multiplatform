@@ -236,7 +236,7 @@ rustc -vV > target/windows-build-info.txt
 glslc --version >> target/windows-build-info.txt
 cargo vendor --locked --versioned-dirs target/windows-vendor \
   > target/windows-vendor-config.toml
-cargo build --release --locked --features vulkan --bin speech2text
+cargo build --release --locked --features vulkan --bin speech2text --bin speech2text-updater
 cargo test --release --locked --features vulkan --lib --tests
 ```
 
@@ -270,8 +270,9 @@ Install [Inno Setup 6](https://jrsoftware.org/isinfo.php). With its default inst
 
 ```sh
 VERSION="$(python -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')"
+UPDATE_HELPER="$(cygpath -aw "$CARGO_TARGET_DIR/release/speech2text-updater.exe")"
 MSYS2_ARG_CONV_EXCL='*' '/c/Program Files (x86)/Inno Setup 6/ISCC.exe' \
-  "/DAppVersion=$VERSION" build-aux/windows/installer.iss
+  "/DAppVersion=$VERSION" "/DUpdateHelper=$UPDATE_HELPER" build-aux/windows/installer.iss
 (cd dist && sha256sum "Speech2Text-${VERSION}-windows-x86_64-setup.exe" \
   > Speech2Text-installer.sha256)
 ```
@@ -284,10 +285,10 @@ Close other Speech2Text sessions. In **PowerShell 7 (`pwsh`)**, change to the re
 
 ```powershell
 pwsh -NoProfile -File ./build-aux/windows/smoke-test.ps1
-pwsh -NoProfile -File ./build-aux/windows/test-installer.ps1
+pwsh -NoProfile -File ./build-aux/windows/test-installer.ps1 -UpdateHelper C:/s2t-target/release/speech2text-updater.exe
 ```
 
-Separate processes keep the smoke test's deliberately restricted `PATH` from affecting your interactive shell. The first script extracts the ZIP to a temporary path with spaces, launches without MSYS2 on `PATH`, and checks window/SVG startup. The second silently installs into a temporary location, checks startup, and uninstalls. Keep exactly one `*-setup.exe` in `dist` when running the installer test; move older installers elsewhere.
+Separate processes keep the smoke test's deliberately restricted `PATH` from affecting your interactive shell. The first script extracts the ZIP to a temporary path with spaces, launches without MSYS2 on `PATH`, and checks window/SVG startup. The second silently installs into a temporary location, checks startup, tests upgrading in place (including a launch via the staged helper), and uninstalls. Keep exactly one `*-setup.exe` in `dist` when running the installer test; move older installers elsewhere.
 
 Logs are under `dist/windows-smoke/` and `dist/windows-installer-smoke/`. These tests require an interactive Windows desktop and do not prove GPU inference or microphone compatibility. Also test file transcription, Stop/Cancel, export, microphone permissions, and CPU/Vulkan operation on a clean target machine.
 

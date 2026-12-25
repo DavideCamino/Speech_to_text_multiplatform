@@ -61,7 +61,7 @@ This is a **sideloaded bundle**, not a Flathub application. The sandbox uses des
 
 ### Update or uninstall
 
-Download and verify the new bundle, then install it with the same `flatpak install --user ./Speech2Text-x86_64.flatpak` command and accept the update prompt. There is no automatic application-update feed. Runtime updates can be installed with:
+When Speech2Text finds a newer stable release at startup, **Open Release Page** opens it in your browser. Download and verify the new bundle, then install it with the same `flatpak install --user ./Speech2Text-x86_64.flatpak` command and accept the update prompt. The application does not install Linux updates itself. Runtime updates can be installed with:
 
 ```sh
 flatpak update --user
@@ -94,11 +94,13 @@ The installer bundles the GTK runtime and Vulkan loader, **not a GPU driver**. N
 
 ### Update or uninstall
 
-Close the app and run the newer installer to update it. There is no automatic update mechanism. Remove Speech2Text through Windows **Settings → Apps** or its uninstaller. Uninstallation leaves preferences and downloaded models in your profile.
+When Speech2Text finds a newer stable release at startup, click **Update**. The app downloads and verifies the official setup, offers to save any unsaved work, then closes and starts the installer. Windows may warn or block installation because the setup is unsigned. The app does not override those checks or restart the computer. Open Speech2Text again when installation finishes.
+
+If only **Open Release Page** is available or the update fails, you can still close the app and run the newer installer manually. Remove Speech2Text through Windows **Settings → Apps** or its uninstaller. Uninstallation leaves preferences and downloaded models in your profile.
 
 ### Optional portable ZIP
 
-If you prefer not to install, download `Speech2Text-windows-x86_64.zip` and its matching `.sha256` file. Extract the **entire** archive and run `Speech2Text/Start-Speech2Text.cmd`. Do not launch inside the ZIP or copy only the executable. The portable package still stores preferences and models in your user profile, not beside the launcher.
+If you prefer not to install, download `Speech2Text-windows-x86_64.zip` and its matching `.sha256` file. Extract the **entire** archive and run `Speech2Text/Start-Speech2Text.cmd`. Do not launch inside the ZIP or copy only the executable. The portable package still stores preferences and models in your user profile, not beside the launcher. **Open Release Page** opens newer releases in your browser; download and extract the new ZIP manually.
 
 ## First launch
 
