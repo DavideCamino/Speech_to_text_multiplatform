@@ -28,6 +28,18 @@
   <url type="vcs-browser">https://github.com/DavideCamino/Speech_to_text_multiplatform</url>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="2.5.0" date="2026-12-26">
+      <description>
+        <p>Update notifications and improvements to live transcription and LLM rewrites.</p>
+        <ul>
+          <li>See when a newer stable release is available and open its page in your browser. Disable startup checks or check manually in Settings → General.</li>
+          <li>See the microphone level and recording timer update while Whisper processes audio.</li>
+          <li>Start a new transcription without a Replace or Append prompt when the visible transcript is blank.</li>
+          <li>Keep partial LLM rewrite text when a later streaming error occurs.</li>
+          <li>Fix a duplicate shader include that could prevent Vulkan builds from compiling.</li>
+        </ul>
+      </description>
+    </release>
     <release version="2.0.0" date="2026-12-01">
       <description>
         <p>Batch transcription, save-on-close recovery, and explicit LLM model selection.</p>

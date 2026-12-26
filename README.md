@@ -8,7 +8,7 @@ The interface is built with GTK 4 and libadwaita. Linux and Windows packages sup
 
 Developed by **Davide Camino**.
 
-This guide describes Speech2Text **2.0**. See the [changelog](Changelog.md#200--2026-12-01) for release notes and [GitHub Releases](https://github.com/DavideCamino/Speech_to_text_multiplatform/releases) for available packages.
+This guide describes Speech2Text **2.5.0**. See the [changelog](Changelog.md#250--2026-12-26) for release notes and [GitHub Releases](https://github.com/DavideCamino/Speech_to_text_multiplatform/releases) for available packages.
 ## Features
 
 - **Audio files:** queue one or more WAV, MP3, FLAC, OGG/Vorbis, or M4A (AAC/ALAC) files, reorder them with drag-and-drop or buttons, and transcribe sequentially with current-file progress and total time remaining.
