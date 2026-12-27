@@ -1849,7 +1849,7 @@ dependencies = [
 
 [[package]]
 name = "speech2text"
-version = "2.0.0"
+version = "2.5.0"
 dependencies = [
  "anyhow",
  "cpal",
@@ -1858,6 +1858,7 @@ dependencies = [
  "libadwaita",
  "pulldown-cmark",
  "reqwest",
+ "semver",
  "serde",
  "serde_json",
  "sha2",
@@ -1865,6 +1866,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "whisper-rs",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

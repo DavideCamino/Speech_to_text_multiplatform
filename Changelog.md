@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+## 2.5.0 — 2026-12-26
+
+### Added
+
+- **Update notifications:** Speech2Text checks GitHub in the background at startup and shows an in-app notice when a newer stable release is available. The check never downloads or installs an update on its own.
+- **Settings → General:** turn off startup checks or select **Check Now** to check manually. The manual check works even when startup checks are off and reports whether an update is available, the app is up to date, or the check failed.
+- **One-click updates on installed Windows builds:** select **Update** to download the official installer, verify its SHA-256 checksum, and run it after Speech2Text closes. The usual save-on-close options still apply, and cancelling the close cancels the installation. Windows may warn or block installation because the installer is unsigned.
+- **Linux and portable Windows:** select **Open Release Page** to open the release in your browser and update manually. This is also the fallback when the Windows installer or its checksum is unavailable.
+
+### Fixed
+
+- The microphone level meter and recording timer continue to update while Whisper is processing audio.
+- Starting a new transcription no longer asks whether to replace or append when the visible transcript is empty or contains only whitespace.
+- LLM rewrites retain text received before a later streaming error, even when both arrive in the same network chunk.
+- Fixed a duplicate shader include that could cause Vulkan builds to fail.
+
 ## 2.0.0 — 2026-12-01
 
 ### Added

@@ -11,6 +11,7 @@ use std::{
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
+    pub check_updates_on_startup: bool,
     pub llm: crate::llm::Connection,
     pub llm_options: crate::llm::Options,
     /// Saved locally as plain text on normal application close.
@@ -29,6 +30,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            check_updates_on_startup: true,
             llm: Default::default(),
             llm_options: Default::default(),
             whisper_context: String::new(),
@@ -305,6 +307,16 @@ impl SaveWorker {
 mod tests {
     use super::*;
     use crate::transcription::GpuBackend;
+
+    #[test]
+    fn startup_update_check_defaults_to_enabled_and_persists_opt_out() {
+        let mut settings: Settings = serde_json::from_str("{}").unwrap();
+        assert!(settings.check_updates_on_startup);
+        settings.check_updates_on_startup = false;
+        let saved = serde_json::to_string(&settings).unwrap();
+        let reloaded: Settings = serde_json::from_str(&saved).unwrap();
+        assert!(!reloaded.check_updates_on_startup);
+    }
 
     #[test]
     fn llm_selection_defaults_and_round_trips() {

@@ -43,6 +43,7 @@ impl App {
 
     fn capture_controls(&self) {
         let mut settings = self.settings.borrow_mut();
+        settings.check_updates_on_startup = self.preferences.update_on_startup.is_active();
         settings.language = self.preferences.language.selected_language();
         settings.use_gpu = self.preferences.gpu.is_active();
         settings.gpu_backend = self
@@ -77,6 +78,7 @@ impl App {
     /// Release job ownership; each job's Drop implementation requests cancellation.
     pub(super) fn discard_active_work(&self) {
         self.session.borrow_mut().finish();
+        self.clear_capture_meter();
         self.clear_audio_queue();
         self.main.meter.set_value(0.0);
         self.model_state.borrow_mut().operation = ModelOperation::Idle;
@@ -118,8 +120,33 @@ impl App {
     }
 
     fn finish_close(&self) {
+        let handoff = self.update.borrow_mut().handoff.take();
+        if let Some(handoff) = handoff
+            && let Err(error) = handoff()
+        {
+            self.lifecycle.set(WindowLifecycle::Open);
+            self.refresh();
+            dialogs::message(
+                &self.window,
+                "Could not start the Windows update",
+                &format!("{error:#}"),
+            );
+            return;
+        }
         self.lifecycle.set(WindowLifecycle::ReadyToClose);
         self.window.close();
+    }
+
+    pub(super) fn cancel_pending_update(&self) {
+        self.update.borrow_mut().handoff.take();
+    }
+
+    #[cfg(any(windows, test))]
+    pub(super) fn request_update_close(self: &Rc<Self>, handoff: super::update::UpdateHandoff) {
+        if self.lifecycle.get() == WindowLifecycle::Open && !self.close_confirmation.get() {
+            self.update.borrow_mut().handoff = Some(handoff);
+            self.request_normal_close();
+        }
     }
 
     fn preferences_save_finished(self: &Rc<Self>, result: Result<(), String>) {
@@ -160,6 +187,7 @@ impl App {
                         // Do not re-run shutdown or consume a recovery snapshot.
                         "exit" => app.finish_close(),
                         _ => {
+                            app.cancel_pending_update();
                             app.lifecycle.set(WindowLifecycle::Open);
                             app.refresh();
                         }
@@ -194,9 +222,18 @@ impl App {
             match response.as_str() {
                 "close" => app.close_without_saving(),
                 "autosave" => app.autosave_and_close(),
-                _ => {}
+                _ => app.cancel_pending_update(),
             }
         });
+    }
+
+    fn request_normal_close(self: &Rc<Self>) {
+        let has_unsaved_content = self.has_unsaved_content();
+        if self.busy() || has_unsaved_content {
+            self.show_close_confirmation(has_unsaved_content);
+        } else {
+            self.close_without_saving();
+        }
     }
 
     pub(super) fn connect_close_request(self: &Rc<Self>) {
@@ -211,12 +248,7 @@ impl App {
             if app.lifecycle.get() != WindowLifecycle::Open || app.close_confirmation.get() {
                 return gtk::glib::Propagation::Stop;
             }
-            let has_unsaved_content = app.has_unsaved_content();
-            if app.busy() || has_unsaved_content {
-                app.show_close_confirmation(has_unsaved_content);
-            } else {
-                app.close_without_saving();
-            }
+            app.request_normal_close();
             gtk::glib::Propagation::Stop
         });
     }

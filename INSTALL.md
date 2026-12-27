@@ -2,7 +2,7 @@
 
 [Application overview and usage](README.md) · [Build and package from source](BUILD_FROM_SOURCE.md)
 
-Use packages from the project's [GitHub Releases](https://github.com/DavideCamino/Speech_to_text_multiplatform/releases). If a release has no package for your platform, follow the source-build guide; the presence of packaging scripts does not mean a published binary is available. The usage and saved-data sections describe Speech2Text **2.0**. If you are using an older release, refer to the documentation from its release tag.
+Use packages from the project's [GitHub Releases](https://github.com/DavideCamino/Speech_to_text_multiplatform/releases). If a release has no package for your platform, follow the source-build guide; the presence of packaging scripts does not mean a published binary is available. The usage and saved-data sections describe Speech2Text **2.5.0**. If you are using an older release, refer to the documentation from its release tag.
 
 The packaged targets are **Linux x86_64** and **Windows 10/11 x86_64**, with CPU and Vulkan support. Vulkan needs a compatible GPU and current vendor drivers; CPU mode remains available. Models are not included. You do not need Rust, Python, a Vulkan SDK, or a separate GTK installation to use the Windows package; Flatpak obtains its runtime separately.
 
@@ -61,7 +61,7 @@ This is a **sideloaded bundle**, not a Flathub application. The sandbox uses des
 
 ### Update or uninstall
 
-Download and verify the new bundle, then install it with the same `flatpak install --user ./Speech2Text-x86_64.flatpak` command and accept the update prompt. There is no automatic application-update feed. Runtime updates can be installed with:
+When Speech2Text finds a newer stable release at startup, **Open Release Page** opens it in your browser. Download and verify the new bundle, then install it with the same `flatpak install --user ./Speech2Text-x86_64.flatpak` command and accept the update prompt. The application does not install Linux updates itself. Runtime updates can be installed with:
 
 ```sh
 flatpak update --user
@@ -94,11 +94,13 @@ The installer bundles the GTK runtime and Vulkan loader, **not a GPU driver**. N
 
 ### Update or uninstall
 
-Close the app and run the newer installer to update it. There is no automatic update mechanism. Remove Speech2Text through Windows **Settings → Apps** or its uninstaller. Uninstallation leaves preferences and downloaded models in your profile.
+When Speech2Text finds a newer stable release at startup, click **Update**. The app downloads and verifies the official setup, offers to save any unsaved work, then closes and starts the installer. Windows may warn or block installation because the setup is unsigned. The app does not override those checks or restart the computer. Open Speech2Text again when installation finishes.
+
+If only **Open Release Page** is available or the update fails, you can still close the app and run the newer installer manually. Remove Speech2Text through Windows **Settings → Apps** or its uninstaller. Uninstallation leaves preferences and downloaded models in your profile.
 
 ### Optional portable ZIP
 
-If you prefer not to install, download `Speech2Text-windows-x86_64.zip` and its matching `.sha256` file. Extract the **entire** archive and run `Speech2Text/Start-Speech2Text.cmd`. Do not launch inside the ZIP or copy only the executable. The portable package still stores preferences and models in your user profile, not beside the launcher.
+If you prefer not to install, download `Speech2Text-windows-x86_64.zip` and its matching `.sha256` file. Extract the **entire** archive and run `Speech2Text/Start-Speech2Text.cmd`. Do not launch inside the ZIP or copy only the executable. The portable package still stores preferences and models in your user profile, not beside the launcher. **Open Release Page** opens newer releases in your browser; download and extract the new ZIP manually.
 
 ## First launch
 

@@ -18,6 +18,7 @@ impl App {
         self.connect_menu();
         self.connect_window_actions();
         self.connect_preferences_actions();
+        self.connect_update_actions();
         self.connect_model_actions();
         self.connect_transcription_actions();
         self.connect_rewrite_actions();

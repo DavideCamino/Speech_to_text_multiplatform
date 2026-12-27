@@ -22,6 +22,7 @@ mod text_zoom;
 mod transcript_buffer;
 mod transcript_state;
 mod transcription_controller;
+mod update;
 mod views;
 
 #[cfg(test)]
@@ -113,6 +114,7 @@ fn build_loaded(
             &error,
         ),
     }
+    app.check_for_updates(false);
     // This main-loop source owns the controller until the window closes. All
     // widget callbacks hold weak references, avoiding widget/controller cycles.
     gtk::glib::timeout_add_local(WORKER_POLL_INTERVAL, move || {

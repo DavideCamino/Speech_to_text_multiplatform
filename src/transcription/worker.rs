@@ -3,7 +3,7 @@ use super::{
     overlap::{OVERLAP_MS, Reconciler},
 };
 use crate::{
-    audio::{AudioFile, Capture, Resampler, SAMPLE_RATE},
+    audio::{AudioFile, Capture, CaptureMeter, Resampler, SAMPLE_RATE},
     settings::Settings,
     transcript::Segment,
 };
@@ -35,10 +35,7 @@ pub enum Event {
     Progress(f64),
     Final(Vec<Segment>),
     Provisional(String),
-    Meter {
-        seconds: f64,
-        level: f64,
-    },
+    MeterReady(CaptureMeter),
     /// Reports a file's outcome inside a batch, including truncation or a file
     /// error. Its cues use file-local timestamps and precede this boundary.
     FileFinished(Result<Completion, String>),
@@ -278,7 +275,7 @@ fn microphone_capture(
     let mut pending = Vec::new();
     let mut consumed = 0_usize;
     let mut last_inference = Instant::now();
-    let mut captured_samples = 0_usize;
+    send(tx, Event::MeterReady(capture.meter()));
     let mut audio_flushed = false;
     let mut capture_done = false;
     let mut reconciler = Reconciler::default();
@@ -297,7 +294,6 @@ fn microphone_capture(
         }
         match capture.receiver.recv_timeout(Duration::from_millis(80)) {
             Ok(samples) => {
-                captured_samples += samples.len();
                 pending.extend(resampler.push(&samples));
             }
             Err(mpsc::RecvTimeoutError::Disconnected) => capture_done = true,
@@ -311,7 +307,6 @@ fn microphone_capture(
             }
             match capture.receiver.try_recv() {
                 Ok(samples) => {
-                    captured_samples += samples.len();
                     pending.extend(resampler.push(&samples));
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
@@ -337,13 +332,6 @@ fn microphone_capture(
             pending.extend(resampler.finish());
             audio_flushed = true;
         }
-        send(
-            tx,
-            Event::Meter {
-                seconds: captured_samples as f64 / capture.rate as f64,
-                level: f32::from_bits(capture.level.load(Ordering::Relaxed)) as f64,
-            },
-        );
         if (last_inference.elapsed() >= inference_interval && pending.len() >= SAMPLE_RATE)
             || (stopping && !pending.is_empty())
         {
@@ -411,7 +399,7 @@ mod tests {
         let (closed_tx, closed_rx) = mpsc::sync_channel(1);
         let capture = Capture::simulated(
             vec![vec![0.1; SAMPLE_RATE * 8]],
-            vec![0.1; SAMPLE_RATE],
+            vec![0.75; SAMPLE_RATE],
             stop.clone(),
             cancel.clone(),
             closed_tx,
@@ -440,9 +428,18 @@ mod tests {
             )
         });
         entered_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        let meter = events
+            .try_iter()
+            .find_map(|event| match event {
+                Event::MeterReady(meter) => Some(meter),
+                _ => None,
+            })
+            .expect("capture publishes its meter before inference");
+        assert_eq!(meter.snapshot(), (8.0, f64::from(0.1_f32)));
         stop.store(true, Ordering::Relaxed);
-        // This must complete BEFORE inference is allowed to resume.
+        // The last callback updates the meter BEFORE inference is allowed to resume.
         closed_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert_eq!(meter.snapshot(), (9.0, 0.75));
         resume_tx.send(()).unwrap();
         worker.join().unwrap().unwrap();
         assert_eq!(

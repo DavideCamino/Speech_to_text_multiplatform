@@ -219,6 +219,29 @@ fn discovery_accepts_an_empty_model_list() {
 }
 
 #[test]
+fn partial_rewrite_is_delivered_before_server_error() {
+    let (connection, server) = server(|listener| {
+        models(&listener, "/models");
+        let (mut socket, _) = listener.accept().unwrap();
+        let (headers, _) = request(&mut socket);
+        assert!(headers.starts_with("POST /v1/chat/completions "));
+        response(
+            &mut socket,
+            "200 OK",
+            "data: {\"choices\":[{\"delta\":{\"content\":\"hello\"}}]}\n\ndata: {\"error\":{}}\n\n",
+        );
+    });
+    let job = rewrite_with_local_model(connection, "prompt", "text");
+    assert_eq!(first_text(&job), "hello");
+    let Event::Finished(Err(error)) = job.events.recv_timeout(Duration::from_secs(5)).unwrap()
+    else {
+        panic!("Expected generation failure immediately after partial text");
+    };
+    assert_eq!(error, "Server reported a generation error");
+    server.join().unwrap();
+}
+
+#[test]
 fn malformed_and_truncated_streams_fail() {
     for body in [
         "data: invalid\n\n",

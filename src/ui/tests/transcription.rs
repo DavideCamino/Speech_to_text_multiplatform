@@ -146,6 +146,68 @@ pub(super) fn queued_audio_controls() {
     app.window.destroy();
 }
 
+pub(super) fn blank_transcript_starts_fresh() {
+    use crate::transcript::Segment;
+
+    let confirmation = || {
+        gtk::Window::list_toplevels()
+            .into_iter()
+            .filter_map(|window| window.downcast::<adw::MessageDialog>().ok())
+            .find(|dialog| dialog.heading().as_deref() == Some("Start a new transcription?"))
+    };
+    for (use_file, expected_source) in [
+        (false, SessionSource::Microphone),
+        (true, SessionSource::File),
+    ] {
+        let app = test_app();
+        app.connect();
+        let buffer = app.main.transcript.buffer();
+        buffer.set_enable_undo(true);
+        app.document.accept_final(vec![Segment {
+            start_ms: 0,
+            end_ms: 1000,
+            text: "Recognized text".into(),
+        }]);
+        app.render_transcript();
+        buffer.begin_user_action();
+        buffer.delete(&mut buffer.start_iter(), &mut buffer.end_iter());
+        buffer.end_user_action();
+        assert!(!app.document.has_text());
+        assert!(app.main.srt.is_sensitive());
+
+        if use_file {
+            app.queue_audio("queued.wav".into());
+            assert!(!app.session.borrow().is_running());
+            assert!(app.main.srt.is_sensitive());
+        }
+        buffer.undo();
+        assert!(app.document.has_text());
+        app.start_selected_source();
+        assert!(!app.session.borrow().is_running());
+        let dialog = confirmation().expect("undo restores the Replace/Append choice");
+        dialog.response("cancel");
+        dialog.close();
+
+        buffer.redo();
+        assert!(!app.document.has_text());
+        if use_file {
+            buffer.set_text("\u{2003}\n");
+        }
+        assert!(app.document.has_segments());
+        app.start_selected_source();
+        assert!(confirmation().is_none());
+        assert!(matches!(
+            *app.session.borrow(),
+            TranscriptionSession::Running { source, .. } if source == expected_source
+        ));
+        assert!(buffer_text(&app.main.transcript).is_empty());
+        assert!(!app.document.has_segments());
+        assert_eq!(app.document.end_ms(), 0);
+        app.discard_active_work();
+        app.window.destroy();
+    }
+}
+
 pub(super) fn editable_transcript() {
     use crate::transcript::Segment;
     let app = test_app();
@@ -266,7 +328,7 @@ pub(super) fn editable_transcript() {
     assert!(!app.document.is_dirty() && !app.document.text_edited());
     assert!(!app.main.srt.is_sensitive());
     buffer.set_text("Manually entered text only");
-    assert!(app.has_transcript());
+    assert!(app.document.has_text());
     assert!(app.main.txt.is_sensitive() && app.main.rewrite.is_sensitive());
     assert!(!app.main.srt.is_sensitive());
     app.request_start(Source::File(PathBuf::from("not-opened.wav")));
@@ -284,7 +346,7 @@ pub(super) fn editable_transcript() {
     );
     app.clear_transcript();
     assert!(buffer_text(&app.main.transcript).is_empty());
-    assert!(!app.has_transcript());
+    assert!(!app.document.has_text());
     for (prefix, preview, recognized, expected) in [
         ("corrected", " preview", "next", "corrected next"),
         ("corrected", "preview", " next", "corrected next"),
@@ -369,7 +431,18 @@ pub(super) fn transcription_session_controls() {
     };
     app.refresh();
     assert!(app.main.stop.is_sensitive() && app.main.cancel.is_sensitive());
+    let (meter, record) = crate::audio::CaptureMeter::simulated(2);
+    record(&[0.25, -0.5]);
+    tx.send(Event::MeterReady(meter.clone())).unwrap();
+    app.poll_transcription();
+    assert_eq!(app.main.meter.value(), 0.5);
+    assert!(app.main.status.text().contains("00:01"));
+    record(&[0.75, 0.0]);
+    app.poll_transcription(); // No event from the transcription worker.
+    assert_eq!(app.main.meter.value(), 0.75);
+    assert!(app.main.status.text().contains("00:02"));
     app.main.stop.emit_clicked();
+    assert_eq!(app.main.meter.value(), 0.0);
     assert!(stop.load(Ordering::Relaxed));
     assert!(!cancel.load(Ordering::Relaxed));
     app.refresh();
@@ -380,13 +453,10 @@ pub(super) fn transcription_session_controls() {
     );
     let status = app.main.status.text();
     tx.send(Event::Status("late worker status".into())).unwrap();
-    tx.send(Event::Meter {
-        seconds: 2.0,
-        level: 0.8,
-    })
-    .unwrap();
+    tx.send(Event::MeterReady(meter)).unwrap();
     app.poll_transcription();
     assert_eq!(app.main.status.text(), status);
+    assert_eq!(app.main.meter.value(), 0.0);
     app.main.cancel.emit_clicked();
     assert!(cancel.load(Ordering::Relaxed));
     for _ in 0..3 {

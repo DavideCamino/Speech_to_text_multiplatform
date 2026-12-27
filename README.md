@@ -8,7 +8,7 @@ The interface is built with GTK 4 and libadwaita. Linux and Windows packages sup
 
 Developed by **Davide Camino**.
 
-This guide describes Speech2Text **2.0**. See the [changelog](Changelog.md#200--2026-12-01) for release notes and [GitHub Releases](https://github.com/DavideCamino/Speech_to_text_multiplatform/releases) for available packages.
+This guide describes Speech2Text **2.5.0**. See the [changelog](Changelog.md#250--2026-12-26) for release notes and [GitHub Releases](https://github.com/DavideCamino/Speech_to_text_multiplatform/releases) for available packages.
 ## Features
 
 - **Audio files:** queue one or more WAV, MP3, FLAC, OGG/Vorbis, or M4A (AAC/ALAC) files, reorder them with drag-and-drop or buttons, and transcribe sequentially with current-file progress and total time remaining.
@@ -19,6 +19,7 @@ This guide describes Speech2Text **2.0**. See the [changelog](Changelog.md#200--
 - **Hardware acceleration:** CPU mode or a compiled GPU backend. Source builds can enable Vulkan, CUDA, Metal, or Linux ROCm.
 - **LLM rewriting:** stream results from a configured server, stop generation while keeping partial output, and copy/export Markdown or plain text.
 - **Desktop controls:** keyboard shortcuts, Ctrl + mouse-wheel text zoom, saved preferences, and warnings before discarding unexported text.
+- **Release updates:** check GitHub in the background on launch, or check manually in **Settings → General**. Apply an update in one click on installed Windows builds, or open the release page on Linux and portable Windows builds.
 
 ## Usage
 
@@ -93,6 +94,7 @@ The renderer supports headings, emphasis, lists, quotations, and code. Links are
 
 - Whisper recognition runs locally. Audio is processed in memory, not saved by the app.
 - Explicit model downloads contact Hugging Face and its download servers.
+- Update checks contact GitHub. To stop checks at startup, turn off **Check for updates automatically** in **Settings → General**. **Check Now** still works with automatic checks off. No transcript, audio, preferences, or authentication token is sent. The Windows installer is downloaded only when you choose **Update**.
 - **Refresh Models**, **Apply** in LLM Settings, and generating a rewrite contact the configured server. Only generating a rewrite sends instructions and transcript text; none of these actions sends audio. Use loopback for a local HTTP server or HTTPS on untrusted networks.
 - Authentication tokens are session-only. Recognition context, rewrite instructions, and other preferences are saved locally as **unencrypted JSON**; do not put secrets in saved prompts.
 - **Autosave & Close** explicitly stores transcript text, original subtitles, rewrite source/instructions/output, and recognition context as **unencrypted JSON** in `recovery.json` in the app's data folder. Audio and authentication tokens are not included. Recovery files are limited to 64 MiB.
@@ -114,4 +116,4 @@ The renderer supports headings, emphasis, lists, quotations, and code. Links are
 - No individual GPU picker or reporting of the device actually used internally; the native engine may fall back to CPU.
 - LLM models are managed by the external server; the app only lists, selects, and loads them. There is no conversation history or splitting of transcripts that exceed the model's context window. Output is limited to 512 KiB.
 - Markdown tables, syntax highlighting, and image rendering are not implemented.
-- No automatic application updates, Flathub publication, or macOS installer. Windows installers are unsigned. GPU, microphone, and clean-machine compatibility require platform-specific testing.
+- Linux and portable Windows updates are installed manually. There is no Flathub publication or macOS installer. Windows installers are unsigned and Windows may warn or block installation. GPU, microphone, and clean-machine compatibility require platform-specific testing.
