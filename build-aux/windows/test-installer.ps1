@@ -42,8 +42,9 @@ function Get-UninstallEntry {
 
 function Assert-Installation([string]$Phase) {
     $Location = (Get-UninstallEntry).InstallLocation
+    $ExpectedLocation = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($Destination))
     if ($Location -isnot [string] -or [string]::IsNullOrWhiteSpace($Location) -or
-        [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($Location)) -ne $Destination) {
+        [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($Location)) -ne $ExpectedLocation) {
         throw "Unexpected HKCU Registry64 InstallLocation after ${Phase}: '$Location' (expected '$Destination')"
     }
     if (-not (Test-Path -LiteralPath $App -PathType Leaf)) { throw "App missing after $Phase" }
